@@ -1,0 +1,20 @@
+export const route = { provider: 'fixture-local', model: 'scripted' };
+export const resultPath = '/api/dsh-next-prompt/v1/result';
+// [admitted synthetic user text, final foreground answer, expected side text]
+export const cases = {
+  bench: ['Tell me about a teal bench.', 'The teal bench seats two.', 'What would the teal bench cost?'],
+  edited: ['What would the teal bench weigh?', 'The bench weighs twenty kilograms.', 'Would the bench fit outside?'],
+  thanks: ['Thanks.', "You're welcome.", 'What should we try next?'],
+  prefix: ['Show me a matching prefix.', 'Here is a matching example.', 'Please measure the bench.'],
+  delayed: ['Delay this suggestion.', 'The foreground finishes before the suggestion.', 'Please preserve my draft.'],
+  escape: ['Give me a dismissible suggestion.', 'Here is a dismissible example.', 'Is there a simpler example?'],
+  menu: ['Show me the model command.', 'Use the model picker.', '/model is the command I meant.'],
+  noMatch: ['Show me an unmatched command.', 'Here is an unmatched command.', '/zzfixtureonly has no native matches.'],
+  old: ['Hold the older A result.', 'Session A has finished its older turn.', 'Obsolete A must never be offered.'],
+  b: ['Show the B result.', 'Session B has finished.', 'This belongs only in B.'],
+  newer: ['Show the newer A result.', 'Session A has finished its newer turn.', 'This is the newest A suggestion.'],
+  fail: ['Fail this side call.', 'The foreground still works.', ''],
+  recover: ['Recover after the failure.', 'The foreground recovered.', 'This editable draft survives unload.'],
+  unload: ['Hold a job through unload.', 'Ready to unload with a pending job.', 'This arrived after unload.'],
+  disabled: ['Send after unloading.', 'The unmodified composer still works.', 'Not after unload.'],
+};

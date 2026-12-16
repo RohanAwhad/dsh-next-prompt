@@ -1,0 +1,85 @@
+schema_version: "0.1"
+project:
+  id: dsh-next-prompt
+  root: /Users/rawhad/1_Projects/dsh_plugins/dsh-next-prompt
+snapshot:
+  source_session: session-887a4e6b-c121-447c-98c7-994348780f98
+  captured_through: 9d731b9e-50ce-4176-b582-ad36beb121b7
+  semantics: current_state_at_capture
+  superseded_entries: omitted
+  historical_source: git
+
+evidence:
+  H1:
+    actor: human
+    type: direct_instruction
+    source_ref: c1a52622-2db4-48ac-a662-a3e44f386d38
+    quote: |-
+      So, I was thinking of uh creating a new plugin that will run after the assistant responds. So, uh it will give me an auto-completion prompt. So, let's say I'm chatting with a chatbot, um it finishes its response, then uh I want the plugin to start in background and come up with a uh possible prompt that I would write based on the entire conversation. So, you can essentially just give the whole conversation hist- I actually don't want to tell you how to do this. Uh you can figure it out, but the simplest possible option is like take the whole conversation history, predict what would be the user's next prompt, and show it in uh ghost text. Uh and after showing, you can have like a small uh helper text which is like press tab to uh auto-complete. So, on pressing tab, it will just take whatever is in the ghost text and convert it into actual text. Kind of like uh auto-completion in co- in an IDE. And then I can edit it, etc., etc. But, it only runs once uh after the assistant response is done. Does that make sense? Like, uh just let's just figure it out first, brainstorm it over here, and then we can decide on how to build it or what to build.
+  A1:
+    actor: agent
+    type: proposal
+    source_ref: d5874657-4c4e-42a3-9f28-1ebc74ecd151
+    summary: Offer the best guess every time, or leave the composer blank when no clear follow-up exists.
+  H2:
+    actor: human
+    type: explicit_selection
+    source_ref: 33ad6ed5-af79-47a2-8814-bb3429066baa
+    proposal_ref: A1
+    quote: always show its best guess
+  H3:
+    actor: human
+    type: direct_instruction
+    source_ref: 33ad6ed5-af79-47a2-8814-bb3429066baa
+    quote: create a new working dir. git init. remote github init. sync and /hai-checkpoint-intent
+  H4:
+    actor: human
+    type: direct_instruction
+    source_ref: 9d731b9e-50ce-4176-b582-ad36beb121b7
+    quote: the whole thing will be one single intent.
+
+human_approved:
+  intents:
+    - id: INT-001
+      scope: project
+      lifecycle: active
+      statement: Predict the user's next chat prompt from the conversation and offer it as an editable draft.
+      evidence: [H1]
+      decisions:
+        - id: DEC-001
+          statement: Generate one prediction in the background after the entire assistant reply finishes, not on individual steps or keystrokes.
+          evidence: [H1]
+        - id: DEC-002
+          statement: Show the suggested prompt as ghost text in the composer with a small hint to press Tab.
+          evidence: [H1]
+        - id: DEC-003
+          statement: Tab accepts the ghost text as ordinary editable input without sending it.
+          evidence: [H1]
+        - id: DEC-004
+          statement: Always show the best guess; an unclear follow-up is not a reason to withhold a suggestion.
+          evidence: [H2]
+      instructions:
+        - id: INS-001
+          statement: Create a separate working directory and Git repository, initialize a GitHub remote, sync it, and capture this intent.
+          evidence: [H3]
+        - id: INS-002
+          statement: Keep the whole feature under this single intent.
+          evidence: [H4]
+
+agent_context:
+  research:
+    - id: RES-001
+      intent_ids: [INT-001]
+      statement: The live Harness exposes conversation.input.overlay inside the composer card; this does not establish that a plugin can intercept Tab safely.
+      basis: live_composer_slot_inspection
+      source_ref: d5874657-4c4e-42a3-9f28-1ebc74ecd151
+  assumptions:
+    - id: ASM-001
+      intent_ids: [INT-001]
+      statement: The proposed typing behavior is to preserve an existing draft, retain a matching ghost suffix, and dismiss it on Escape or a mismatch.
+      status: agent_derived
+      consequence: These editor details can change without changing the requirement to generate one best guess per completed reply.
+  observations: []
+  unapproved_actions: []
+open_questions:
+  - Which composer hook can accept Tab only when the editor is focused without taking Tab from menus or keyboard navigation?

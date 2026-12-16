@@ -1,0 +1,23 @@
+# Machine-local checkpoint evidence and tooling outputs.
+/logs/
+node_modules/
+dist/
+.vite/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+.DS_Store
+
+# Stock viewer assets are materialized locally by /hai-checkpoint-intent.
+# The project's canonical .hai/state.yaml and future specs remain versioned.
+/.hai/.gitignore
+/.hai/example-state.yaml
+/.hai/index.html
+/.hai/package*.json
+/.hai/*config.ts
+/.hai/tsconfig.json
+/.hai/scripts/
+/.hai/src/
+/.hai/tests/
+/.hai/.hai-local/

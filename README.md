@@ -14,6 +14,18 @@ The bundle targets DSH `0.2.1-rc.5`. Checking out this branch does not install a
 - [Spec and offline test commands](spec.md#automated-tests-and-done-gates) — native composer and authenticated bridge checks.
 - [Devlog](devlogs.md) — project history.
 
+## Test with or without a live model
+
+Run `node --test --test-concurrency=1 test/*.test.mjs` for the component suite, and `node test/native.mjs --verify` for the native composer with a scripted model. Neither spends model credits. The macOS recorder regression launches local Chrome and requires `ffmpeg` and `ffprobe` on `PATH`.
+
+The separate live check uses a temporary Harness Web profile and real EnMaaS `gpt-6.2-astra` responses to fictional gardening prompts. It requires the pinned macOS Harness, Chrome, local Playwright dependencies, and a configured `ENMAAS_API_KEY` reference. **Only run it when real model usage is authorized:**
+
+```sh
+DSH_NEXT_PROMPT_LIVE=1 node test/live.mjs --verify --output logs/live-qa
+```
+
+It plans eight foreground model calls (including a tool step) and six predictions per run, with no retries and a 24-call ceiling. It saves screenshots, a recording, and a result summary locally. It never installs the plugin into your personal profile. See the [verified live results and walkthrough](evidence/live/README.md).
+
 ## Read the checkpoint
 
 The YAML is readable directly on GitHub. In this working copy, the local HAI viewer is also installed:

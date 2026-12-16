@@ -17,4 +17,10 @@
 - Completed the Host predictor, authenticated read, and native composer overlay. The suggestion uses the model that answered the reply. Tab accepts an editable draft without sending; keystrokes never start another prediction.
 - [Independent verification: PASS](evidence/native-verification.md). All 24 component/package tests and all six native scenarios passed; the scenarios ran in both a fresh headless profile and a separate headed profile. [Before Tab](evidence/before-tab.png) · [After Tab](evidence/after-tab.png).
 - A preflight reload check accidentally triggered fresh-session setup. The driver now waits for the existing session identity and checks it before and after reading the cached suggestion. The original failure and subsequent runs are retained in the local evidence, not counted as reviewer passes.
-- No open blockers or warnings. The desktop profile was not modified; real provider quality, latency and cost remain untested.
+- No open blockers or warnings. The desktop profile was not modified; real provider quality, latency and cost remained untested at this checkpoint.
+
+## 2026-12-16 — Authorized live behavioral verification
+
+- Ran the plugin in two disposable Harness profiles with the configured EnMaaS `gpt-6.2-astra` route and synthetic conversations. The first run completed the chat checks but failed the release gate when Playwright tried to save its video after closing persistent Chrome. Fixed recording finalization in the test fixture and verified the final frame in a network-denied browser regression. No plugin runtime change was needed.
+- The [final release run](evidence/live/README.md) passed 30/30 tests, all offline native modes, and the gated real-provider suite. Seven explicit sends produced eight foreground model streams (one real tool step) and six suggestions. Tab and editing admitted no messages. An intentionally failed browser read recovered the identical cached real suggestion without another model request.
+- Published only the [reviewed walkthrough](evidence/live/walkthrough.mp4), synthetic screenshots, and [sanitized counts](evidence/live/result.json). Full recordings, raw logs, and credentials are not published. Both temporary profiles were removed; the personal profile was not modified.

@@ -6,6 +6,8 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
+import { pathToFileURL } from 'node:url';
+import { credentialLocation, gate, livePatch, privateHomePolicy, ref, target } from './live-provider.mjs';
 
 const worktree = resolve(import.meta.dirname, '../..');
 const cli = '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh';
@@ -31,6 +33,16 @@ export function ensureEvidenceDirectory(value) {
     assert.equal(realpathSync(current), current);
   }
   return out;
+}
+
+/** Called after persistent-context close has flushed the local recording, before removing the owned directory. */
+export function retainRecording(ownedDir, source, destination) {
+  assert.equal(dirname(source), realpathSync(ownedDir), 'Recording escaped its private directory');
+  assert.equal(realpathSync(source), source, 'Recording source cannot be a symlink');
+  const stat = lstatSync(source);
+  assert.ok(stat.isFile() && stat.size > 0 && source.endsWith('.webm'), 'Expected a nonempty local WebM');
+  assert.equal(realpathSync(dirname(destination)), dirname(destination), 'Recording destination cannot follow a symlink');
+  copyFileSync(source, destination, constants.COPYFILE_EXCL);
 }
 
 function prerequisites() {
@@ -62,14 +74,33 @@ async function lines(stream, consume) {
   }
 }
 
+/** An adapter error body, replay envelope or secret-bearing diagnostic is never evidence. */
+export function safeLiveRecord(row) {
+  const labels = { adapter: ['ready', 'credential', 'start', 'finish', 'abort'], provider: [target.provider], model: [target.model],
+    lane: ['foreground', 'side'], event: ['turn/start', 'step/start', 'user/message', 'assistant/message', 'tool/result', 'step/end', 'turn/end'],
+    kind: ['stop', 'user', 'other', 'tool-calls', 'completed', 'aborted', 'blocked', 'error', 'interrupted', 'forked', 'max-tokens'] };
+  const numbers = ['at', 'seq', 'step', 'turn', 'endSeq', 'request', 'durationMs', 'inputTokens', 'outputTokens', 'status', 'contextWindow', 'maxTokens'];
+  return (row.adapter || row.event) && Object.entries(row).every(([key, value]) =>
+    Object.hasOwn(labels, key) ? labels[key].includes(value) : numbers.includes(key) ? Number.isSafeInteger(value) && value >= 0
+      : key === 'configured' || key === 'ok' ? typeof value === 'boolean' : key === 'digest' ? /^[a-f0-9]{64}$/u.test(value)
+        : key === 'sessionId' && /^session-[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/iu.test(value));
+}
+
 /**
  * Start one disposable native DSH Web. Only the runner owns process signals;
  * pass its signal during boot and always await close() in its finally block.
- * @param {{output?:string, smoke?:boolean, manual?:boolean, signal?:AbortSignal,
+ * @param {{output?:string, smoke?:boolean, manual?:boolean, live?:boolean, preflight?:boolean, recordVideo?:boolean, signal?:AbortSignal,
  *   log?:(line:string)=>void, onRecord?:(record:object)=>void}} options
  */
-export async function boot({ output = 'logs/native-selfcheck/runtime', smoke = false, manual = false, signal, log = () => {}, onRecord = () => {} } = {}) {
+export async function boot({ output = 'logs/native-selfcheck/runtime', smoke = false, manual = false, live = false, preflight = false,
+  recordVideo = false, signal, log = () => {}, onRecord = () => {} } = {}) {
   signal?.throwIfAborted();
+  assert.ok(!live || (!smoke && process.env[gate] === '1'), `Live QA requires ${gate}=1 and is not smoke mode`);
+  assert.ok(!preflight || live, 'A provider preflight must be explicit');
+  assert.ok(!recordVideo || (live && !preflight), 'Video is opt-in for actual synthetic UI scenarios only');
+  if (live) for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED', 'SSL_CERT_FILE', 'SSL_CERT_DIR']) {
+    assert.ok(!process.env[key], `Unset ${key} for standard, direct TLS`);
+  }
   const chromium = prerequisites();
   const out = ensureEvidenceDirectory(output);
   const logPath = join(out, `runtime-${randomUUID()}.log`);
@@ -87,7 +118,9 @@ export async function boot({ output = 'logs/native-selfcheck/runtime', smoke = f
   const hostEnv = { ...env, DSH_HOME: dshHome, NP_FIXTURE_ROOT: root, DSH_TELEMETRY_DISABLED: '1' };
 
   let host, hostExit, drain, context, closing, handedOff = false, fault;
-  let launchURL, token, cookie, adapterReady = false;
+  let launchURL, token, cookie, adapterReady = false, credentialReady = !live, personal, videoSource, videoStartedAt;
+  const videoPath = recordVideo ? join(out, 'live.webm') : undefined;
+  const recordingDir = join(root, 'recordings');
   const started = Promise.withResolvers();
   const redact = value => {
     let text = String(value).replace(/https?:\/\/[^\s"'<>]*[?&]token=[^\s"'<>]*/gi, '[launch URL omitted]')
@@ -118,22 +151,31 @@ export async function boot({ output = 'logs/native-selfcheck/runtime', smoke = f
     } else if (line.startsWith(prefix)) {
       const record = JSON.parse(redact(line.slice(prefix.length)));
       assert.ok(record && typeof record === 'object' && !Array.isArray(record), 'Invalid fixture record');
+      if (live) assert.ok(safeLiveRecord(record), 'Unsafe or unrecognized live observation (contents withheld)');
       if (record.adapter === 'ready') {
-        assert.equal(record.provider, 'fixture-local');
-        assert.equal(record.model, 'scripted');
+        assert.equal(record.provider, live ? target.provider : 'fixture-local');
+        assert.equal(record.model, live ? target.model : 'scripted');
         adapterReady = true;
       }
       note(prefix + JSON.stringify(record));
       onRecord(record);
-    } else note(`host stdout: ${line}`);
-    if (launchURL && adapterReady) started.resolve();
+      if (live && record.adapter === 'credential') {
+        if (record.configured !== true) return fail('Named live credential is not configured in the scoped native resolver');
+        credentialReady = true;
+      }
+    } else if (!live) note(`host stdout: ${line}`);
+    if (launchURL && adapterReady && credentialReady) started.resolve();
   }
   function stopGroup(sig) {
     if (host?.pid && host.exitCode === null && host.signalCode === null) process.kill(-host.pid, sig);
   }
   const close = () => closing ??= (async () => {
     try {
-      if (context?.browser()?.isConnected()) await context.browser().close();
+      if (context?.browser()?.isConnected()) {
+        if (recordVideo) await context.close();
+        else await context.browser().close();
+      }
+      if (videoSource && videoPath) retainRecording(recordingDir, videoSource, videoPath);
     } finally {
       if (host) {
         stopGroup('SIGTERM');
@@ -164,12 +206,26 @@ export async function boot({ output = 'logs/native-selfcheck/runtime', smoke = f
     }
     writePrivate(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
     writePrivate(join(profile, 'cordis.patch.yml'), '[]\n');
-    for (const file of ['adapter.mjs', 'cases.mjs', 'offline.patch.yml']) copyFileSync(join(import.meta.dirname, file), join(profile, file), constants.COPYFILE_EXCL);
-    const version = execFileSync(sandbox, ['-p', noOutbound, cli, '--version'], { env: hostEnv, cwd: workspace, encoding: 'utf8', timeout: 10_000 }).trim();
+    let policy = noOutbound;
+    if (live) {
+      personal = credentialLocation(process.env, profile);
+      const yaml = createRequire(join(worktree, '.hai/package.json'))('yaml');
+      const template = yaml.parse(readFileSync(join(import.meta.dirname, 'offline.patch.yml'), 'utf8'));
+      writePrivate(patch, JSON.stringify(livePatch(template, personal.store)));
+      for (const file of ['live-provider.mjs', 'live-observer.mjs']) copyFileSync(join(import.meta.dirname, file), join(profile, file), constants.COPYFILE_EXCL);
+      if (personal.fromEnv) hostEnv[ref] = process.env[ref]; // The one explicitly supplied standard reference, Host only.
+      Object.assign(hostEnv, { NP_LIVE_CHILD: '1', NP_LIVE_PREFLIGHT: preflight ? '1' : '0',
+        NODE_OPTIONS: '--import=' + pathToFileURL(join(profile, 'live-provider.mjs')).href });
+      policy += privateHomePolicy(personal) + (preflight ? '' : '(allow network-outbound (remote tcp "*:443"))');
+      if (recordVideo) assert.ok(!lstatSync(videoPath, { throwIfNoEntry: false }), 'Use a fresh output directory for a recording');
+    } else {
+      for (const file of ['adapter.mjs', 'cases.mjs', 'offline.patch.yml']) copyFileSync(join(import.meta.dirname, file), join(profile, file), constants.COPYFILE_EXCL);
+    }
+    const version = execFileSync(sandbox, ['-p', noOutbound, cli, '--version'], { env, cwd: workspace, encoding: 'utf8', timeout: 10_000 }).trim();
     assert.equal(version, '0.2.1-rc.5');
-    note(`dsh ${version}; sandboxed, offline; bundles=${bundles.join(',')}; workspace=${workspace}`);
+    note(`dsh ${version}; ${!live || preflight ? 'offline' : 'live; OS TCP/443 only, native HTTPS origin/path restricted in process'}; bundles=${bundles.join(',')}; workspace=${workspace}`);
     note(`host env allowlist: ${Object.keys(hostEnv).sort().join(', ')}; browser env allowlist: ${Object.keys(env).sort().join(', ')}`);
-    host = spawn(sandbox, ['-p', noOutbound, cli, '--profile', 'web', '--patch', patch, '--no-open', '--host', '127.0.0.1', '--port', '0'], {
+    host = spawn(sandbox, ['-p', policy, cli, '--profile', 'web', '--patch', patch, '--no-open', '--host', '127.0.0.1', '--port', '0'], {
       cwd: workspace, env: hostEnv, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
     host.on('error', error => fail(error.message));
@@ -178,18 +234,26 @@ export async function boot({ output = 'logs/native-selfcheck/runtime', smoke = f
       if (!closing) fail(`Fixture host exited unexpectedly: ${code ?? sig}`);
       done();
     }));
-    drain = Promise.all([lines(host.stdout, stdout), lines(host.stderr, line => note(`host stderr: ${line}`))]).catch(error => fail(error.message));
+    drain = Promise.all([lines(host.stdout, stdout), lines(host.stderr, line => { if (!live) note(`host stderr: ${line}`); })])
+      .catch(error => fail(live ? 'Invalid live Host diagnostic (contents withheld)' : error.message));
     const abort = () => fail('Fixture startup interrupted');
     const deadline = setTimeout(() => fail('No valid startup URL and offline adapter readiness within 45s'), 45_000);
     signal?.addEventListener('abort', abort, { once: true });
     try { await started.promise; } finally { clearTimeout(deadline); signal?.removeEventListener('abort', abort); }
     assertOffline();
     const { origin, port } = new URL(launchURL);
+    if (preflight) {
+      note('preflight: scoped credential configured, native model metadata verified, all outbound IP denied; no inference or browser');
+      handedOff = true;
+      return { close, logPath, origin };
+    }
     const cleanRoot = `${origin}/`;
     const launcher = join(root, 'chrome-launcher');
-    const allowFixture = `${noOutbound}(allow network-outbound (remote ip "localhost:${port}"))`;
-    writeFileSync(launcher, `#!/bin/sh\nset -eu\ncd "$(dirname "$0")/workspace"\nexec ${sandbox} -p '${allowFixture}' '${chrome}' "$@"\n`, { flag: 'wx', mode: 0o700 });
+    const allowFixture = `${noOutbound}(allow network-outbound (remote ip "localhost:${port}"))` + (live ? privateHomePolicy(personal, true) : '');
+    writeFileSync(launcher, `#!/bin/sh\nset -eu\ncd "$(dirname "$0")/workspace"\nexec ${sandbox} -p '${allowFixture.replaceAll("'", "'\\''")}' '${chrome}' "$@"\n`, { flag: 'wx', mode: 0o700 });
+    if (recordVideo) { mkdirSync(recordingDir, { mode: 0o700 }); videoStartedAt = Date.now(); }
     context = await chromium.launchPersistentContext(join(root, 'chrome-profile'), {
+      ...(recordVideo ? { recordVideo: { dir: recordingDir, size: { width: 1340, height: 880 } } } : {}),
       executablePath: launcher, env, headless: !manual, artifactsDir: join(root, 'artifacts'), timeout: 20_000,
       handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false, acceptDownloads: false, serviceWorkers: 'block',
       viewport: { width: 1340, height: 880 }, locale: 'en-US',
@@ -212,9 +276,9 @@ export async function boot({ output = 'logs/native-selfcheck/runtime', smoke = f
       blocked('WebSocket', socket.url());
       return socket.close({ code: 1008, reason: 'offline fixture' });
     });
-    context.on('console', msg => { if (['error', 'warning', 'warn'].includes(msg.type())) note(`browser ${msg.type()}: ${msg.text()}`); });
-    context.on('weberror', error => note(`page error: ${error.error().message}`));
-    context.on('requestfailed', req => note(`request failed: ${req.method()} ${new URL(req.url()).pathname} ${req.failure()?.errorText}`));
+    context.on('console', msg => { if (['error', 'warning', 'warn'].includes(msg.type())) note(live ? `browser ${msg.type()} (details withheld)` : `browser ${msg.type()}: ${msg.text()}`); });
+    context.on('weberror', error => note(live ? 'page error (details withheld)' : `page error: ${error.error().message}`));
+    context.on('requestfailed', req => note(live ? 'browser request failed (details withheld)' : `request failed: ${req.method()} ${new URL(req.url()).pathname} ${req.failure()?.errorText}`));
 
     // APIRequestContext shares this browser context's cookies. No browser
     // page, referrer, history, trace or screenshot ever sees the launch URL.
@@ -229,6 +293,10 @@ export async function boot({ output = 'logs/native-selfcheck/runtime', smoke = f
     assert.ok(cookies[0].httpOnly && cookies[0].name.startsWith('dsh-auth-'));
     cookie = cookies[0].value;
     const page = context.pages()[0] ?? await context.newPage();
+    if (recordVideo) {
+      videoSource = await page.video()?.path();
+      assert.ok(videoSource && dirname(videoSource) === recordingDir, 'Native page recording must belong to this run');
+    }
     page.setDefaultTimeout(10_000);
     const loaded = await page.goto(cleanRoot, { waitUntil: 'domcontentloaded', timeout: 20_000 });
     assert.equal(loaded?.status(), 200, 'Native authenticated shell did not load');
@@ -273,7 +341,7 @@ export async function boot({ output = 'logs/native-selfcheck/runtime', smoke = f
       note('profile: deselected candidate; authenticated lookup changed 204 -> 404');
     }
     handedOff = true;
-    return { page, browser, context, origin, workspace, logPath, release, disable, close, redact, assertOffline };
+    return { page, browser, context, origin, workspace, logPath, release, disable, close, redact, assertOffline, videoPath, videoStartedAt };
   } finally {
     if (!handedOff) await close();
   }

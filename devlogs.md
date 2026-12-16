@@ -24,3 +24,9 @@
 - Ran the plugin in two disposable Harness profiles with the configured EnMaaS `gpt-6.2-astra` route and synthetic conversations. The first run completed the chat checks but failed the release gate when Playwright tried to save its video after closing persistent Chrome. Fixed recording finalization in the test fixture and verified the final frame in a network-denied browser regression. No plugin runtime change was needed.
 - The [final release run](evidence/live/README.md) passed 30/30 tests, all offline native modes, and the gated real-provider suite. Seven explicit sends produced eight foreground model streams (one real tool step) and six suggestions. Tab and editing admitted no messages. An intentionally failed browser read recovered the identical cached real suggestion without another model request.
 - Published only the [reviewed walkthrough](evidence/live/walkthrough.mp4), synthetic screenshots, and [sanitized counts](evidence/live/result.json). Full recordings, raw logs, and credentials are not published. Both temporary profiles were removed; the personal profile was not modified.
+
+## 2026-12-16 — PR #1 review follow-up
+
+- Aligned the spec and README on the full offline component-suite command. Added regression cases distinguishing malformed text on the selected line from malformed text after its terminator; the decoder and its privacy policy did not change.
+- Documented the existing read route and kept source documentation accessible from the minimal package. Optional, content-free diagnostics are tracked separately in [issue #2](https://github.com/RohanAwhad/dsh-next-prompt/issues/2).
+- The [PR verification status](https://github.com/RohanAwhad/dsh-next-prompt/pull/1#issuecomment-7784785453) records the independent macOS T-04 result and the exact head tested.

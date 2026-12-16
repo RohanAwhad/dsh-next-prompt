@@ -1,6 +1,6 @@
 # Next prompt — one editable suggestion after a reply
 
-**Canonical spec v0.1.0 · first writer draft · INT-001 · target: DSH Web composer 0.2.1-rc.5.** No build, independent review, live install, or live inference is claimed.
+**Canonical spec v0.1.1 · INT-001 · target: DSH Web composer 0.2.1-rc.5.** This verification-only revision includes the full component suite in the ordered commands; product requirements and T-04 are unchanged from [reviewed v0.1.0](https://github.com/RohanAwhad/dsh-next-prompt/blob/9768c5b75509e1c40692b01d6424b108a6df9de3/spec.md).
 
 | Run identity | Value |
 |---|---|
@@ -109,7 +109,7 @@ Use **only** the isolated fixture below. Its adapter provides a normal reply, tw
 
 **Isolation for T-04.** The runner uses the [bundled CLI](</Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh#L13-L14>) with `--profile web --patch <absolute-fixture-patch> --no-open --host 127.0.0.1 --port 0` ([port zero is supported](</Applications/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js#L23-L29>)). Create a unique run-owned home, `DSH_HOME`, Web profile, browser context and synthetic workspace. Link the candidate package and select its bundle once in that disposable profile; the fixture patch supplies the fake route/default. Retain the actual Web shell, input-trigger, shortcuts, Connection and Lexical editor; only model output/test timing are controlled. No live provider/account, telemetry export, package downloads or external traffic; start child processes with an allowlist environment and no inherited credentials, proxies or profile paths. Use only the fixture's own startup URL in memory; redact launch token/cookie. One browser/Host, bounded waits and cleanup on success/failure/interrupt. Missing prerequisites or skipped native assertions are **not** a pass. Nothing here replaces the user's GUI.
 
-**Ordered commands** (Bash). The build supplies the named test files and fixture runner. Local Playwright and Chrome suffice; no installs or live model calls.
+**Ordered commands** (Bash). Run every component and fixture-guard test, then exercise the shipped composer. The pinned Harness, Chrome, local Playwright, `ffmpeg` and `ffprobe` are prerequisites on macOS. These gates require no live model calls.
 
 ```bash
 set -eu
@@ -124,7 +124,7 @@ printf '%s  %s\n' c395da1699f182e7555d2a9832523c2b26c321f2551e836ddd09ba35f76986
 (cd "$W/.hai" && TSX_DISABLE_CACHE=1 npm --offline --logs-max=0 run validate-state -- state.yaml)
 node --check "$W/index.js"
 node --check "$W/client.js"
-node --test --test-concurrency=1 "$W/test/host.test.mjs" "$W/test/client-bridge.test.mjs" "$W/test/bundle.test.mjs"
+node --test --test-concurrency=1 test/*.test.mjs
 export DSH_TEST_CLI='/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh'
 export DSH_TEST_CHROME='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 export DSH_TEST_PLAYWRIGHT="$(node -p "require.resolve('playwright', {paths:[process.cwd()+'/.hai']})")"

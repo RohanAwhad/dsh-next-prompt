@@ -134,7 +134,8 @@ export function apply(ctx) {
     }
   });
 
-  // Connection authenticates the request and restricts exact Fetch routes to owner peers.
+  // Owner-only GET /api/dsh-next-prompt/v1/result?sessionId=…&turn=…&endSeq=… never starts inference.
+  // 200: current offer; 204: no matching result; 400: malformed key. Connection owns authentication.
   ctx.connection.fetch.register({
     path: PATH, methods: ['GET'], requestBody: 'buffered',
     async fetch(request) {

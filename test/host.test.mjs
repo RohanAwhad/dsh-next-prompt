@@ -221,6 +221,8 @@ test('decode native interleaved/delta-only/block-end streams and strip reserved 
     [[delta(' \n\uE100\uE11D\uFFFC\u0000 '), stop()], undefined],
     [[delta(' \r\n\t '), stop()], undefined],
     [[delta('\ud800'), stop()], undefined],
+    [[delta('Incomplete\ud800 line'), stop()], undefined],
+    [[close(text('A complete question?\n'), 0), close(text('\ud800'), 1), stop()], 'A complete question?'],
   ];
   const h = harness(t, (_, n) => chunks(...cases[n - 1][0])), s = h.session();
   for (const [i, [, expected]] of cases.entries()) {

@@ -10,13 +10,13 @@ The bundle targets DSH `0.2.1-rc.5`. Checking out this branch does not install a
 
 **Model usage:** enabling the plugin adds one model call per eligible completed reply, even if you ignore the offer. It uses the provider and model that answered that reply; normal usage charges may apply. The request includes recent human/assistant text from the conversation (up to 16 KiB serialized), not unsent drafts, hidden reasoning, tool results, or attachment contents. Suggestions are transient. If prediction fails, the composer keeps working without a suggestion.
 
-- [Canonical checkpoint: INT-001](.hai/state.yaml) — approved behavior and verbatim evidence.
-- [Spec and offline test commands](spec.md#automated-tests-and-done-gates) — native composer and authenticated bridge checks.
-- [Devlog](devlogs.md) — project history.
+- [Canonical checkpoint: INT-001](https://github.com/RohanAwhad/dsh-next-prompt/blob/a3ee584e1da657eada6decd3ecfd06f0bf3f017d/.hai/state.yaml#L41-L67) — approved behavior and verbatim evidence.
+- [Spec and offline test commands](https://github.com/RohanAwhad/dsh-next-prompt/blob/a3ee584e1da657eada6decd3ecfd06f0bf3f017d/spec.md#automated-tests-and-done-gates) — native composer and authenticated bridge checks.
+- [Devlog](https://github.com/RohanAwhad/dsh-next-prompt/blob/a3ee584e1da657eada6decd3ecfd06f0bf3f017d/devlogs.md) — project history.
 
 ## Test with or without a live model
 
-Run `node --test --test-concurrency=1 test/*.test.mjs` for the component suite, and `node test/native.mjs --verify` for the native composer with a scripted model. Neither spends model credits. The macOS recorder regression launches local Chrome and requires `ffmpeg` and `ffprobe` on `PATH`.
+Run `node --test --test-concurrency=1 test/*.test.mjs` for the component suite, and `node test/native.mjs --verify` for the native composer with a scripted model. Neither spends model credits. Run these commands from a source checkout; the runtime package does not ship tests or the checkpoint viewer. The macOS recorder regression launches local Chrome and requires `ffmpeg` and `ffprobe` on `PATH`.
 
 The separate live check uses a temporary Harness Web profile and real EnMaaS `gpt-6.2-astra` responses to fictional gardening prompts. It requires the pinned macOS Harness, Chrome, local Playwright dependencies, and a configured `ENMAAS_API_KEY` reference. **Only run it when real model usage is authorized:**
 
@@ -24,7 +24,7 @@ The separate live check uses a temporary Harness Web profile and real EnMaaS `gp
 DSH_NEXT_PROMPT_LIVE=1 node test/live.mjs --verify --output logs/live-qa
 ```
 
-It plans eight foreground model calls (including a tool step) and six predictions per run, with no retries and a 24-call ceiling. It saves screenshots, a recording, and a result summary locally. It never installs the plugin into your personal profile. See the [verified live results and walkthrough](evidence/live/README.md).
+It plans eight foreground model calls (including a tool step) and six predictions per run, with no retries and a 24-call ceiling. It saves screenshots, a recording, and a result summary locally. It never installs the plugin into your personal profile. See the [verified live results and walkthrough](https://github.com/RohanAwhad/dsh-next-prompt/blob/cc3e21fa6d7e0ff4e5da2203262471da3dd267f9/evidence/live/README.md).
 
 ## Read the checkpoint
 

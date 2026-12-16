@@ -29,4 +29,5 @@
 
 - Aligned the spec and README on the full offline component-suite command. Added regression cases distinguishing malformed text on the selected line from malformed text after its terminator; the decoder and its privacy policy did not change.
 - Documented the existing read route and kept source documentation accessible from the minimal package. Optional, content-free diagnostics are tracked separately in [issue #2](https://github.com/RohanAwhad/dsh-next-prompt/issues/2).
+- The full-suite rerun exposed a timing assumption in the recorder regression (29/30 on the first attempt). It now waits for actual recorder frames from each color instead of assuming 400 ms was enough. The decoded WebM must still contain red before blue and end on blue. Four targeted reruns and the full 30-test suite passed after the fix.
 - The [PR verification status](https://github.com/RohanAwhad/dsh-next-prompt/pull/1#issuecomment-7784785453) records the independent macOS T-04 result and the exact head tested.

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -97,13 +98,31 @@ test('persistent Chrome produces a playable WebM after close, without inference 
     env: { HOME: root, CFFIXED_USER_HOME: root, TMPDIR: root, PATH: '/usr/bin:/bin' }, timeout: 12_000,
     args: ['--no-proxy-server', '--disable-background-networking', '--use-mock-keychain', '--no-first-run'],
     viewport: { width: 320, height: 240 }, recordVideo: { dir, size: { width: 320, height: 240 } } });
+  const rgbPixels = (path, input) => execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-i', path, '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'], { input, timeout: 5000 });
+  const isRed = ([r, g, b]) => r > g + 100 && r > b + 100;
+  const isBlue = ([r, g, b]) => b > g + 100 && b > r + 100;
   let source;
   try {
     const page = context.pages()[0]; assert.equal(page.url(), 'about:blank'); source = await page.video().path();
-    for (const color of ['red', 'blue']) {
-      await page.setContent(`<style>html{background:${color}}</style>`);
-      await page.waitForTimeout(400); // Keep each swatch visible across several encoded frames.
+    await page.bringToFront();
+    // A tiny moving marker keeps a static swatch painting. The public screencast shares the recorder's JPEG feed.
+    await page.setContent('<style>i{display:block;width:4px;height:4px;background:white;animation:tick .2s linear infinite alternate}@keyframes tick{to{transform:translateX(50px)}}</style><i></i>');
+    const paints = new EventEmitter();
+    await page.screencast.start({ onFrame: frame => { paints.emit('paint', frame); } });
+    for (const [color, matches] of [['red', isRed], ['blue', isBlue]]) {
+      await page.evaluate(color => { document.documentElement.style.backgroundColor = color; }, color);
+      const signal = AbortSignal.timeout(5000);
+      let first, rgb, samples = 0;
+      for (;;) {
+        const [frame] = await once(paints, 'paint', { signal }).then(undefined, () =>
+          assert.fail(`No sustained ${color} recorder frames: samples=${samples}, firstMatch=${first ?? 'none'}, lastRGB=${rgb?.join(',') ?? 'none'}`));
+        rgb = rgbPixels('pipe:0', frame.data); samples++;
+        if (!matches(rgb)) { first = undefined; continue; }
+        first ??= frame.timestamp;
+        if (frame.timestamp - first >= 80) break; // Spans distinct 40 ms encoding buckets, not just two callbacks.
+      }
     }
+    await page.screencast.stop();
   } finally { await context.close(); }
   retainRecording(dir, source, dest);
   assert.throws(() => retainRecording(dir, source, dest), { code: 'EEXIST' });
@@ -111,10 +130,10 @@ test('persistent Chrome produces a playable WebM after close, without inference 
   const stream = probe.streams[0];
   assert.match(probe.format.format_name, /webm/u); assert.equal(stream.codec_name, 'vp8');
   assert.ok(Number(stream.nb_read_frames) > 2 && Number(probe.format.duration) > 0);
-  const pixels = execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-i', dest, '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'], { timeout: 5000 });
+  const pixels = rgbPixels(dest);
   const swatches = Array.from({ length: pixels.length / 3 }, (_, i) => pixels.subarray(3 * i, 3 * i + 3));
-  const red = swatches.findIndex(([r, g, b]) => r > g + 100 && r > b + 100);
-  const blue = swatches.findLastIndex(([r, g, b]) => b > g + 100 && b > r + 100);
-  assert.ok(red >= 0 && blue > red && blue === swatches.length - 1, 'Both ordered paints, including the last frame, must survive teardown');
+  const red = swatches.findIndex(isRed), blue = swatches.findLastIndex(isBlue);
+  assert.ok(red >= 0 && blue > red && blue === swatches.length - 1,
+    `Both ordered paints, including the last frame, must survive teardown: red=${red}, blue=${blue}, frames=${swatches.length}, finalRGB=${swatches.at(-1)?.join(',')}`);
   t.diagnostic(`ffprobe: ${stream.codec_name}, ${stream.width}x${stream.height}, ${stream.nb_read_frames} frames, ${probe.format.duration}s; decoded red frame ${red}, final blue frame ${blue}`);
 });

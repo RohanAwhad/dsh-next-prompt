@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const file = path => readFileSync(join(root, path), 'utf8');
+const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, encoding: 'utf8' }).trim();
+const { parse } = createRequire(new URL('../.hai/package.json', import.meta.url))('yaml'); // already used by the offline checkpoint validator
+const manifest = JSON.parse(file('package.json'));
+
+test('one pinned ESM Host + lazy raw Web factory, one patch row, no install/build hooks', async () => {
+  assert.equal(manifest.name, '@local/dsh-next-prompt');
+  assert.equal(manifest.type, 'module'); assert.equal(manifest.engines.dsh, '0.2.1-rc.5');
+  assert.deepEqual(manifest.exports, { '.': './index.js', './client': './client.js', './locale/*.json': './locale/*.json', './icon': './icon.svg' });
+  assert.equal(typeof (await import(new URL(`../${manifest.exports['.']}`, import.meta.url))).apply, 'function');
+  assert.deepEqual(parse(file(manifest.dsh.bundle.patch)), [{ insert: [{ id: 'next-prompt', name: manifest.name }] }]);
+  assert.equal(manifest.dsh.client.platform, 'web');
+  assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-conversation'));
+  assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-shortcuts'));
+  for (const family of ['scripts', 'dependencies', 'devDependencies', 'optionalDependencies']) assert.deepEqual(Object.keys(manifest[family] ?? {}), []);
+  let registration;
+  runInNewContext(file(manifest.exports['./client']), { window: { __ModuleLoader__: { load: r => { assert.equal(registration, undefined); registration = r; } } } });
+  assert.equal(registration.id, manifest.name);
+  const imports = [], plugin = registration.factory(name => { imports.push(name); return {}; });
+  assert.deepEqual(imports, ['react']);
+  const slots = [], refs = [], dictionaries = [];
+  plugin.apply({ effect: f => f(), locale: { register: (ns, dict) => dictionaries.push([ns, dict]) },
+    slots: { inject: (slot, f) => { refs.push(slot); f(); }, register: (row, component) => { slots.push(row); assert.equal(typeof component, 'function'); } } });
+  assert.deepEqual(refs.sort(), ['conversation.input.left', 'conversation.input.overlay']);
+  assert.ok(slots.some(r => r.name === 'conversation.input.overlay' && r.locale === dictionaries[0][0]));
+  assert.equal(dictionaries[0][1].en.accept, 'Tab to accept'); assert.match(dictionaries[0][1].zh.accept, /Tab/);
+});
+
+test('actual offline package includes runtime modules, two localized descriptions and a self-contained icon only', () => {
+  const [packed] = JSON.parse(run('npm', ['pack', '--dry-run', '--json', '--offline', '--ignore-scripts', '--logs-max=0']));
+  const files = packed.files.map(f => f.path).sort();
+  assert.deepEqual(files, ['README.md', 'package.json', 'index.js', 'host/prediction.js', 'client.js', 'cordis.patch.yml', 'locale/en.json', 'locale/zh.json', 'icon.svg'].sort());
+  for (const lang of ['en', 'zh']) {
+    const { meta } = JSON.parse(file(`locale/${lang}.json`));
+    assert.ok(meta.title.trim()); assert.match(meta.description, /Tab/);
+  }
+  const svg = file('icon.svg'); assert.ok(Buffer.byteLength(svg) <= 256 * 1024);
+  assert.doesNotMatch(svg, /<script|\bhref\s*=|<foreignObject/i);
+  assert.equal(run('python3', ['-c', 'import xml.etree.ElementTree as E; r=E.parse("icon.svg").getroot(); assert r.get("viewBox") and len(r); print(r.tag)']), '{http://www.w3.org/2000/svg}svg');
+});
+
+test('standalone origin and checkpoint provenance match the one approved intent; no DSH core changes', () => {
+  const base = '811cdf19d86548f878729ec92fc68f50871a8a4d';
+  assert.equal(run('git', ['remote', 'get-url', 'origin']), 'https://github.com/RohanAwhad/dsh-next-prompt.git');
+  run('git', ['merge-base', '--is-ancestor', base, 'refs/remotes/origin/main']);
+  const state = file('.hai/state.yaml');
+  assert.equal(createHash('sha256').update(state).digest('hex'), 'c395da1699f182e7555d2a9832523c2b26c321f2551e836ddd09ba35f769863e');
+  assert.deepEqual(parse(state).human_approved.intents.map(i => i.id), ['INT-001']);
+  assert.equal(run('git', ['diff', '--name-only', base, '--', 'apps', 'packages', '.hai']), '');
+});

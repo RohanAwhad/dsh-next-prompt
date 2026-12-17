@@ -6,3 +6,28 @@
 - Recorded one background guess per completed reply, ghost text with a Tab hint, acceptance into an editable draft, and the user's choice to always show the best guess.
 - Checked the quoted evidence against the admitted user and assistant messages in the source DSH session. Used its native archive because the stock HAI fetcher reads OpenCode SQLite. Raw transcripts and the viewer runtime stay local.
 - Implementation has not started. Verify that the composer can accept Tab without disrupting menus or keyboard navigation before choosing the integration.
+
+## 2026-12-16 — Spec v0.1.0 accepted on the implementation branch
+
+- [Independent review](evidence/spec-review-01.md) passed the [single-intent spec](spec.md). Each completed reply gets one background prediction using the same model route; a read-only, authenticated bridge carries the result to the native composer.
+- The build gate is a physical Tab press in the shipped editor, including a competing slash menu. Code review alone cannot verify that interaction. Tests will use an isolated profile and a local deterministic adapter.
+
+## 2026-12-16 — M-001: next-prompt plugin verified
+
+- Completed the Host predictor, authenticated read, and native composer overlay. The suggestion uses the model that answered the reply. Tab accepts an editable draft without sending; keystrokes never start another prediction.
+- [Independent verification: PASS](evidence/native-verification.md). All 24 component/package tests and all six native scenarios passed; the scenarios ran in both a fresh headless profile and a separate headed profile. [Before Tab](evidence/before-tab.png) · [After Tab](evidence/after-tab.png).
+- A preflight reload check accidentally triggered fresh-session setup. The driver now waits for the existing session identity and checks it before and after reading the cached suggestion. The original failure and subsequent runs are retained in the local evidence, not counted as reviewer passes.
+- No open blockers or warnings. The desktop profile was not modified; real provider quality, latency and cost remained untested at this checkpoint.
+
+## 2026-12-16 — Authorized live behavioral verification
+
+- Ran the plugin in two disposable Harness profiles with the configured EnMaaS `gpt-6.2-astra` route and synthetic conversations. The first run completed the chat checks but failed the release gate when Playwright tried to save its video after closing persistent Chrome. Fixed recording finalization in the test fixture and verified the final frame in a network-denied browser regression. No plugin runtime change was needed.
+- The [final release run](evidence/live/README.md) passed 30/30 tests, all offline native modes, and the gated real-provider suite. Seven explicit sends produced eight foreground model streams (one real tool step) and six suggestions. Tab and editing admitted no messages. An intentionally failed browser read recovered the identical cached real suggestion without another model request.
+- Published only the [reviewed walkthrough](evidence/live/walkthrough.mp4), synthetic screenshots, and [sanitized counts](evidence/live/result.json). Full recordings, raw logs, and credentials are not published. Both temporary profiles were removed; the personal profile was not modified.
+
+## 2026-12-16 — PR #1 review follow-up
+
+- Aligned the spec and README on the full offline component-suite command. Added regression cases distinguishing malformed text on the selected line from malformed text after its terminator; the decoder and its privacy policy did not change.
+- Documented the existing read route and kept source documentation accessible from the minimal package. Optional, content-free diagnostics are tracked separately in [issue #2](https://github.com/RohanAwhad/dsh-next-prompt/issues/2).
+- The full-suite rerun exposed a timing assumption in the recorder regression (29/30 on the first attempt). It now waits for actual recorder frames from each color instead of assuming 400 ms was enough. The decoded WebM must still contain red before blue and end on blue. Four targeted reruns and the full 30-test suite passed after the fix.
+- The [PR verification status](https://github.com/RohanAwhad/dsh-next-prompt/pull/1#issuecomment-7784785453) records the independent macOS T-04 result and the exact head tested.

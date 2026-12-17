@@ -1,0 +1,25 @@
+verify: verify-gtAdUL; 13.473s first evidence to cleanup; synthetic users/starts/ends=15/15/15, foreground streams=16, side=14, last side example=unload.
+  Pre-Send check: native admission text #1=bench; #2=edited weigh; cost text never admitted. Unique side per preceding eligible turn; no side on disabled send.
+  BEGIN: UC-001, UC-002, UC-003, UC-004, UC-005, UC-006
+  END: UC-001, UC-002, UC-003, UC-004, UC-005, UC-006
+  Diagnostic lines: [(109, 'reader abort'), (143, 'scripted error')]
+  Sensitive-string check on steps, runtime and captured console: no launch token, auth cookie, or Authorization header matched. PNGs also inspected visually.
+  0644 e44297d2b08589e260da28fb3472a9add67b527f045b035cc6c2f75d7572dc4a  verify/verify-gtAdUL/01-UC-001-before-tab.png
+  0644 62e68dc62ae916bd45002b6113c5b1d8bb154f3ccb164dc80d1c9562bea8374c  verify/verify-gtAdUL/02-UC-001-after-tab.png
+  0644 fb9e92cbcb89b0d23325336e225597ff9aeda50621f12c8a0798bf0a03a4dd58  verify/verify-gtAdUL/03-UC-003-prefix.png
+  0644 a59b747855fe54b06843ce15ec2b8e305c188ded2a261ff03eca729054e78009  verify/verify-gtAdUL/04-UC-004-no-highlight.png
+  0600 d64e13f7d9abea315432a72c44cbc6bfedf4e03f0e4da9d8f1607a117e4f434e  verify/verify-gtAdUL/runtime-2907d721-f1cc-4286-99e9-e63d376a6a59.log
+  0600 11201f4116c9cdd00c14382cfa765698afe05c6f0a172ea09f9ba6f488221c0b  verify/verify-gtAdUL/steps.log
+manual: manual-DhiYXa; 20.852s first evidence to cleanup; synthetic users/starts/ends=15/15/15, foreground streams=16, side=14, last side example=unload.
+  Pre-Send check: native admission text #1=bench; #2=edited weigh; cost text never admitted. Unique side per preceding eligible turn; no side on disabled send.
+  BEGIN: UC-001, UC-002, UC-003, UC-004, UC-005, UC-006
+  END: UC-001, UC-002, UC-003, UC-004, UC-005, UC-006
+  Diagnostic lines: [(109, 'reader abort'), (143, 'scripted error')]
+  Sensitive-string check on steps, runtime and captured console: no launch token, auth cookie, or Authorization header matched. PNGs also inspected visually.
+  0644 494dd687028ba0a209197f2334c790d6f5570808daf168ea338cb2f90fa3280e  manual/manual-DhiYXa/01-UC-001-before-tab.png
+  0644 c67dcae8266e407fbc0c3d4873d62b32b958a4af5e312211e02a1f07cf120179  manual/manual-DhiYXa/02-UC-001-after-tab.png
+  0644 29caaa9882618d4e2859a542e7377481125cfe87facf9e655fbba58ecfff7b33  manual/manual-DhiYXa/03-UC-003-prefix.png
+  0644 ec09467eaa918f8f5d6efff725269d67c0d6259ea1f3a3c284059f447d938404  manual/manual-DhiYXa/04-UC-004-no-highlight.png
+  0600 91fbf8219b7910853b448077a3e1059ac68bbd457a10467e93f4bcc587c666d9  manual/manual-DhiYXa/runtime-8a32105a-0cf7-4e67-8553-cd24d0078022.log
+  0600 0caeaf8c26ace482b13933151e8c8f957a10e6a5015256c9593bdbd2b085f277  manual/manual-DhiYXa/steps.log
+All observational assertions passed. Synthetic only; no live model inference.

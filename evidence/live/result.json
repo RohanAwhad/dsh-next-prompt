@@ -1,0 +1,213 @@
+{
+  "date": "2026-12-16",
+  "verdict": "PASS",
+  "testedProductionCommit": "26d6e24a8cdea6c0c4e417d77c16ceb11b173847",
+  "testedQaTree": "fbfc2ff688e2e18b2cde20827d46e0b990e9fd1c",
+  "provider": {
+    "provider": "enmaas-openai",
+    "model": "gpt-6.2-astra"
+  },
+  "environment": "Disposable macOS DSH Web 0.2.1-rc.5, Chrome, synthetic conversations",
+  "tests": {
+    "componentPassed": 30,
+    "componentSkipped": 0,
+    "offlineSmoke": "PASS",
+    "offlineNativeVerify": "6/6",
+    "offlineFreshHeadedNative": "6/6"
+  },
+  "liveResult": {
+    "users": 7,
+    "turns": 7,
+    "ends": 7,
+    "foreground": 8,
+    "side": 6
+  },
+  "liveChecks": [
+    "Tab accepted the exact model text; native edit changed it; admissions still 1.",
+    "Only explicit Send admitted the edit. Matching prefix accepted once; native Undo restored the prefix.",
+    "Unprompted follow-up after “Thanks.”: real rendered suggestion, empty draft, one side request.",
+    "Native highlighted command and no-highlight popup owned their keys; other-focus Tab and reverse navigation left the draft alone; Escape retired the offer.",
+    "B completed two real foreground steps and one successful fact-tool result; no prediction before turn end and exactly one after it.",
+    "A stayed separate from B; superseded exact key returned 204; browser cancelled obsolete read. Only HTTP delivery timing was controlled.",
+    "Mismatch preserved the draft; reopening the same chat returned 200 without inference.",
+    "Controlled client read failure; provider succeeded. One failed A5 GET, no retry or admission while editing; one normal reopen restored the identical cached offer (200), with no model call.",
+    "Real bundle deselected: 404, normal Tab, one foreground send, no new result read or side call."
+  ],
+  "observedAmbiguousClose": {
+    "user": "Thanks.",
+    "actualOffer": "How often should I water the planter?",
+    "observed": "Rendered exact current response and Tab hint with an empty native draft. Usefulness is a human judgment."
+  },
+  "predictionDurationMs": {
+    "n": 6,
+    "min": 1408,
+    "median": 1813.0,
+    "max": 2104
+  },
+  "reportedTokensThisRun": {
+    "input": 3840,
+    "output": 1264
+  },
+  "requests": [
+    {
+      "request": 1,
+      "lane": "foreground",
+      "turn": 1,
+      "kind": "stop",
+      "status": 200,
+      "durationMs": 5852,
+      "inputTokens": 135,
+      "outputTokens": 227
+    },
+    {
+      "request": 2,
+      "lane": "side",
+      "turn": 1,
+      "kind": "stop",
+      "status": 200,
+      "durationMs": 1938,
+      "inputTokens": 118,
+      "outputTokens": 19
+    },
+    {
+      "request": 3,
+      "lane": "foreground",
+      "turn": 2,
+      "kind": "stop",
+      "status": 200,
+      "durationMs": 11401,
+      "inputTokens": 380,
+      "outputTokens": 487
+    },
+    {
+      "request": 4,
+      "lane": "side",
+      "turn": 2,
+      "kind": "stop",
+      "status": 200,
+      "durationMs": 1617,
+      "inputTokens": 189,
+      "outputTokens": 16
+    },
+    {
+      "request": 5,
+      "lane": "foreground",
+      "turn": 3,
+      "kind": "stop",
+      "status": 200,
+      "durationMs": 5759,
+      "inputTokens": 875,
+      "outputTokens": 42
+    },
+    {
+      "request": 6,
+      "lane": "side",
+      "turn": 3,
+      "kind": "stop",
+      "status": 200,
+      "durationMs": 2104,
+      "inputTokens": 212,
+      "outputTokens": 12
+    },
+    {
+      "request": 7,
+      "lane": "foreground",
+      "turn": 4,
+      "kind": "stop",
+      "status": 200,
+      "durationMs": 3001,
+      "inputTokens": 940,
+      "outputTokens": 122
+    },
+    {
+      "request": 8,
+      "lane": "side",
+      "turn": 4,
+      "kind": "stop",
+      "status": 200,
+      "durationMs": 1408,
+      "inputTokens": 272,
+      "outputTokens": 19
+    },
+    {
+      "request": 9,
+      "lane": "foreground",
+      "turn": 1,
+      "kind": "tool-calls",
+      "status": 200,
+      "durationMs": 1398,
+      "inputTokens": 131,
+      "outputTokens": 14
+    },
+    {
+      "request": 10,
+      "lane": "foreground",
+      "turn": 1,
+      "kind": "stop",
+      "status": 200,
+      "durationMs": 2370,
+      "inputTokens": 162,
+      "outputTokens": 50
+    },
+    {
+      "request": 11,
+      "lane": "side",
+      "turn": 1,
+      "kind": "stop",
+      "status": 200,
+      "durationMs": 1810,
+      "inputTokens": 97,
+      "outputTokens": 13
+    },
+    {
+      "request": 12,
+      "lane": "foreground",
+      "turn": 5,
+      "kind": "stop",
+      "status": 200,
+      "durationMs": 3901,
+      "inputTokens": 3,
+      "outputTokens": 137
+    },
+    {
+      "request": 13,
+      "lane": "side",
+      "turn": 5,
+      "kind": "stop",
+      "status": 200,
+      "durationMs": 1816,
+      "inputTokens": 323,
+      "outputTokens": 21
+    },
+    {
+      "request": 14,
+      "lane": "foreground",
+      "turn": 6,
+      "kind": "stop",
+      "status": 200,
+      "durationMs": 2884,
+      "inputTokens": 3,
+      "outputTokens": 85
+    }
+  ],
+  "firstAttempt": {
+    "actualHttp200": 14,
+    "releaseVerdict": "FAIL",
+    "reason": "Browser interactions passed, but recording finalization failed."
+  },
+  "observedModelCallsAcrossBothAttempts": 28,
+  "timingControls": "Stale-result checks delay browser delivery; the added read-failure case aborts one native browser GET after provider success. Neither simulates a vendor outage.",
+  "recorder": {
+    "source": "Playwright video of the passing run; continuous excerpt, no audio or speed changes",
+    "seconds": 8.64
+  },
+  "cleanupVerified": true,
+  "originalLocalSummarySha256": "4722778b82d8936851a12642e6637099bb3ba9ffe1dd677a4f98ea56fe0d844e",
+  "assetsSha256": {
+    "before-tab.png": "d2e23cdcafafeb13970c41a7d760a793529537df6a05a5ad11c80adf9ac55ccc",
+    "after-tab.png": "9b620fc22989ba38681c66a800e7b71067bd495be583da79c436e171c84e593e",
+    "after-edit.png": "6fde1ba9d4c61bfcce9cf93612000434d39de346a62261553cef37e27e2ccf7e",
+    "ambiguous-close.png": "5b50ef7ac7738679fb7cbbec768d1de9e8d5bd670a425488eadae1a5844d663b",
+    "walkthrough.mp4": "536bfac597f40fb3fa67db84ca69b36d62666d1cbc47034654d4cede62604bc1"
+  }
+}

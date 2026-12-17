@@ -138,26 +138,27 @@ function composer() {
   const occurrence = { dataset: { conversationSession: sessionId }, contains: () => true };
   const regs = new Map(), observerCount = { live: 0 };
   const events = { addEventListener(k, f) { regs.set(k, f); }, removeEventListener(k, f) { assert.equal(regs.get(k), f); regs.delete(k); } };
-  const room = { hidden: true, style: {} };
-  const scroll = { ...events, getBoundingClientRect: () => rect(2, 6, 160, 25) };
-  const placeholder = { rect: rect(10, 9, 125, 17) };
-  const card = { closest: () => occurrence, querySelector(s) { return { '[data-composer-input]': editor, '[data-composer-placeholder]': placeholder,
-    '[data-input-scroll]': scroll, '[data-next-prompt-room]': room }[s]; }, querySelectorAll: () => [{ getBoundingClientRect: () => rect(2, 50, 24, 24) }] };
-  const anchor = { closest: () => card, firstElementChild: { getBoundingClientRect: () => rect(10, 21, 120, 44) }, getBoundingClientRect: () => rect(2, 5, 160, 0) };
+  const scroll = { ...events, clientWidth: 160, clientHeight: 25, clientLeft: 0, clientTop: 0, offset: 0,
+    querySelector: s => s === '[data-composer-input]' ? editor : null, getBoundingClientRect: () => rect(2, 6, 160, scroll.clientHeight) };
+  const card = { closest: () => occurrence, querySelector: s => s === ':scope > [data-input-scroll]' ? scroll : null };
+  const overlay = { parentElement: card };
+  const anchor = { isConnected: true, closest: s => s === '[data-composer-overlay]' ? overlay : s === '[data-composer-card]' ? card : null,
+    getBoundingClientRect: () => rect(2, 5, 160, 0) };
   const text = { parentElement: {}, get length() { return editor.textContent.length; } };
   const selection = { isCollapsed: true, rangeCount: 1, anchorNode: text, anchorOffset: 9 };
   const doc = { ...events, getSelection: () => selection, createTreeWalker: () => ({ lastChild: () => text }),
-    createRange() { let element, offset;
-      return { selectNodeContents(el) { element = el; }, setEnd(_, n) { offset = n; }, toString() { return editor.textContent.slice(0, offset); },
-        setStart() {}, collapse() {}, getBoundingClientRect: () => element?.rect ?? rect(79, 10, 0, 18) }; }, };
+    createRange() { let offset;
+      return { selectNodeContents() {}, setEnd(_, n) { offset = n; }, toString() { return editor.textContent.slice(0, offset); },
+        setStart() {}, collapse() {}, getBoundingClientRect: () => rect(79, 10 - scroll.offset, 0, 18) }; }, };
   const editor = { ...events, ownerDocument: doc, isConnected: true, isContentEditable: true, visible: true, composing: false,
     textContent: '/unlisted', checkVisibility() { return this.visible; }, contains: node => node === text,
-    hasAttribute: () => editor.composing, getBoundingClientRect: () => rect(2, 6, 160, 25),
+    hasAttribute: () => editor.composing, getBoundingClientRect: () => rect(2, 6 - scroll.offset, 160, 25),
     closest(s) { return s === '[data-composer-card]' ? card : s === '[data-conversation-session]' ? occurrence : null; } };
   doc.activeElement = editor;
   const observer = class { constructor() { observerCount.live++; } observe() {} disconnect() { observerCount.live--; } };
   const api = client({ ResizeObserver: observer, MutationObserver: observer,
-    getComputedStyle: () => ({ paddingTop: '2px', paddingLeft: '8px', paddingRight: '6px', direction: 'ltr', lineHeight: '24px', fontSize: '14px', rowGap: '12px' }) });
+    getComputedStyle: () => ({ boxSizing: 'border-box', paddingTop: '2px', paddingLeft: '8px', paddingRight: '6px', direction: 'ltr',
+      lineHeight: '24px', fontSize: '14px', whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere' }) });
   const binding = { sessionId, session, ctx: { get: () => ({ input: { for: () => ({ state: input }) } }) } };
   let current = binding, handler, span, insertOK = true, accepts = 0, consumes = 0;
   const ctx = { sessions: { binding: () => current }, get: name => name === 'commandUi' ? { popupFor: () => ({ state: popup }) } : { sessionOf: () => ({ menu }) },
@@ -170,7 +171,8 @@ function composer() {
   const press = (key = 'Tab', flags = {}, context = {}) => handler?.({ type: 'keydown', gesture: { code: key, ...flags },
     context: { target: editor, modal: null, region: 'editable', ...context }, consume() { consumes++; } });
   const type = draft => { editor.textContent = draft; selection.anchorOffset = draft.length; input.set({ ...input.getSnapshot(), draft, draftRev: input.getSnapshot().draftRev + 1 }); };
-  return { api, anchor, editor, room, input, session, status, menu, popup, value, painted, selection, text, doc, press, type, close,
+  const focus = focused => { doc.activeElement = focused ? editor : {}; regs.get(focused ? 'focus' : 'blur')(); };
+  return { api, anchor, editor, scroll, card, binding, input, session, status, menu, popup, value, painted, selection, text, doc, press, type, focus, close,
     regs, observerCount, insertions, counts: () => [accepts, consumes], fail: b => { insertOK = !b; }, span: s => { span = s; }, replaceBinding: () => { current = { ...binding }; } };
 }
 
@@ -207,6 +209,7 @@ test('an open menu with no highlight, popup, pending interaction, submission, ch
     [c.input, { ...draftState('/unlisted'), queue: [{ id: 'newer' }] }], [c.input, { ...draftState('/unlisted'), attachmentIds: ['attachment'] }]]) {
     const before = s.getSnapshot(); s.set(gated); assert.equal(c.painted.current, null); c.press();
     assert.equal(c.value.getSnapshot(), original); s.set(before); assert.equal(c.painted.current.suffix, ' follow-up');
+    assert.equal(c.painted.current.ready, true, 'safe current editor advertises Tab again without replacing the offer');
   }
   assert.deepEqual(c.counts(), [0, 0]); c.close();
 });
@@ -233,13 +236,76 @@ test('Escape respects focus, mismatch retires even if undone, and an equal draft
   const e = composer(); e.type('/unlisted follow-up'); assert.equal(e.painted.current, null); e.press(); assert.deepEqual(e.counts(), [0, 0]); e.close();
 });
 
-test('overlay starts at the measured native end; wrapping uses the full line width and cleared toolbar space', () => {
-  const c = composer(), layout = c.painted.current.layout;
-  assert.equal(layout.left, 8); assert.equal(layout.top, 2); assert.equal(layout.textIndent, 69);
-  assert.equal(layout.width, 146, 'indent affects only the first line');
-  c.type(''); const empty = c.painted.current.layout;
-  assert.ok(empty.top + 5 > 26, 'full guess sits below the actual visible placeholder'); assert.equal(empty.textIndent, 0);
-  c.api.reserveRoom(c.anchor); assert.equal(c.room.hidden, false); assert.ok(parseInt(c.room.style.height) > 22);
-  c.anchor.firstElementChild = null; c.api.reserveRoom(c.anchor); assert.equal(c.room.hidden, true);
-  c.close();
+test('hint eligibility follows actual focus, selection and captured revision independently of a visible offer', () => {
+  const c = composer(), original = c.value.getSnapshot();
+  assert.equal(c.painted.current.ready, true);
+  c.focus(false);
+  assert.equal(c.painted.current.suffix, ' follow-up');
+  assert.equal(c.painted.current.ready, false); c.press();
+  c.focus(true); assert.equal(c.painted.current.ready, true);
+  c.span({ start: 9, end: 9, draftRev: 3 }); c.regs.get('selectionchange')();
+  assert.equal(c.painted.current.suffix, ' follow-up');
+  assert.equal(c.painted.current.ready, false); c.press();
+  c.span(null); c.selection.anchorOffset = 1; c.regs.get('selectionchange')();
+  assert.equal(c.painted.current, null); c.press();
+  c.selection.anchorOffset = 9; c.regs.get('selectionchange')();
+  assert.equal(c.painted.current.ready, true);
+  assert.equal(c.value.getSnapshot(), original); assert.deepEqual(c.counts(), [0, 0]);
+  c.replaceBinding(); c.regs.get('selectionchange')();
+  assert.equal(c.painted.current, null); c.press();
+  c.close(); assert.deepEqual(c.counts(), [0, 0]);
+});
+
+test('toolbar state is card-owned even when two occurrences use the same binding, and can be withdrawn', () => {
+  const hintFor = client().hintsByCard(), first = {}, second = {}, binding = { sessionId };
+  const a = hintFor(first), b = hintFor(second), notifications = [];
+  const off = a.subscribe(() => notifications.push(a.current()));
+  a.publish(binding); a.publish(binding);
+  assert.equal(hintFor(first).current(), binding);
+  assert.equal(b.current(), undefined);
+  b.publish(binding);
+  a.publish(undefined);
+  assert.equal(b.current(), binding);
+  assert.deepEqual(notifications, [binding, undefined]);
+  off(); a.publish(binding); b.publish(undefined);
+  assert.deepEqual(notifications, [binding, undefined]);
+});
+
+test('hint uses the free pre-model gap without competing with native controls', () => {
+  const { hintPosition } = client();
+  const row = { left: 0, top: 50, bottom: 92 };
+  const model = { left: 161, top: 55, width: 46, height: 28 };
+  const hint = { width: 63, height: 16 };
+  const access = { left: 48, right: 84, top: 55, bottom: 83, width: 36, height: 28 };
+  assert.deepEqual({ ...hintPosition(row, model, hint, [access]) }, { left: 92, top: 61 });
+  assert.equal(hintPosition(row, model, hint, [{ ...access, right: 90, width: 42 }]), null);
+  assert.equal(hintPosition(row, { ...model, width: 0 }, hint, []), null);
+  assert.equal(hintPosition(row, { ...model, left: 70 }, hint, []), null);
+  const mediumModel = { ...model, left: 138 };
+  assert.equal(hintPosition(row, mediumModel, hint, [access]), null);
+  const stacked = { width: 24, height: 24 };
+  assert.deepEqual({ ...hintPosition(row, mediumModel, stacked, [access], true) }, { left: 113.5, top: 57 });
+  assert.equal(hintPosition(row, { ...mediumModel, left: 105 }, stacked, [access], true), null);
+});
+
+test('only a laid-out suffix paints; empty placeholder and text sizing effects are gated to that painted card', () => {
+  const c = composer(), candidate = c.value.getSnapshot();
+  const { layout } = c.painted.current;
+  assert.deepEqual({ ...layout.clip }, { left: 0, top: 1, width: 160, height: 25 });
+  assert.equal(layout.body.left, 8); assert.equal(layout.body.top, 2); assert.equal(layout.body.width, 146);
+  c.scroll.offset = 3; c.regs.get('scroll')();
+  assert.equal(c.painted.current.layout.body.top, -1, 'paint follows native scroll');
+  c.scroll.offset = 0; c.type('');
+  assert.equal(c.painted.current.suffix, candidate.text);
+  assert.equal(c.painted.current.layout.body.top, 2, 'starts at native text origin, not below the placeholder');
+  const selector = '[data-composer-card]:has(> [data-composer-overlay] [data-next-prompt-paint="only-this-card"]) > [data-input-scroll] > * > ';
+  assert.equal(c.api.presentationCSS('only-this-card', true, 50).trim().split(/\n\s*/).join('\n'),
+    `${selector}[data-composer-placeholder] { visibility: hidden; }\n${selector}[data-composer-input] { height: 50px; }`);
+  assert.equal(c.api.presentationCSS('only-this-card', false, 50).trim(), `${selector}[data-composer-input] { height: 50px; }`);
+  c.scroll.clientHeight = 0; c.regs.get('scroll')();
+  assert.equal(c.painted.current, null); c.press();
+  c.scroll.clientHeight = 25; c.regs.get('scroll')(); assert.equal(c.painted.current.ready, true);
+  c.close(); assert.equal(c.painted.current, null);
+  assert.equal(c.regs.size, 0); assert.equal(c.observerCount.live, 0);
+  assert.deepEqual(c.counts(), [0, 0]);
 });

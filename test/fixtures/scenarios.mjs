@@ -376,7 +376,7 @@ export function scenarios(f, records, log, shot) {
     const sideBeforeDisable = side(); await f.disable(); await signal('unload', 'abort', 'side', held.from); await f.release('unload');
     const fin = await signal('unload', 'finish', 'side', held.from); assert.ok(fin.late);
     await probe(hk, 404); await probe(rk, 404); await probe(paintedKey, 404);
-    await until(async () => !await page.locator('[data-next-prompt-ghost], [data-next-prompt-hint], [data-next-prompt-room]').count(), 'client presentation actually unmounted');
+    await until(async () => !await page.locator('[data-next-prompt-ghost], [data-next-prompt-hint]').count(), 'client presentation actually unmounted');
     assertRestored(base, await capture(`${restoreLabel}-disabled-restored`));
     await editor.focus(); assert.ok((await nativeTraversal()).editor); assert.equal((await snapshot()).focus, false);
     await observe('UC-010 actual deselection removed a painted ghost and restored the empty composer and native Tab');

@@ -49,3 +49,7 @@
 - The second independent review found a 414px viewport where the full horizontal label did not fit. The keycap and localized label now stack within the same native row when needed. Same-card pairs at 440, 414, 390, and 360 CSS px verify that the full hint stays visible and the native controls do not move or compact because of it.
 - Preserved initial fixture-only retry evidence (empty accessible line break, native access menu selector, transient responsive width) and both independent failure reports. No inference, request routing, or profile changes.
 - [Independent final verification: PASS](evidence/composer-polish/README.md). All 33 component tests passed without skips and the same ten native cases passed in fresh headless and headed profiles. The reviewed light, dark wrapped, and compact before/after pairs are retained on this branch.
+
+### Next DSH compatibility bump
+
+- [PR #4 review item 2](https://github.com/RohanAwhad/dsh-next-prompt/pull/4#issuecomment-7807020945): recheck the [Client’s scoped composer selectors](<client.js#L183-L188>) and [pre-model seat lookup](<client.js#L320-L345>) before changing the DSH version pin. Confirm placeholder and scrollport markers, toolbar adjacency, and the model menu trigger still match. Rerun [native T-04/T-05](<spec.md#L138-L169>) including narrow toolbar and actual unload checks.

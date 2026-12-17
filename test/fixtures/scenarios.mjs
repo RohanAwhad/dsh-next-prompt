@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { cases, resultPath } from './cases.mjs';
+import { assertEmpty, assertPair, assertRestored, assertThemeChange, logComposer, measureComposer, narrow, themes, useTheme, wide } from './composer-polish.mjs';
 
 /** Native browser driver and observations. No Session or editor method is stubbed. */
 export function scenarios(f, records, log, shot) {
@@ -8,10 +9,17 @@ export function scenarios(f, records, log, shot) {
   const editor = page.locator('[data-composer-input][contenteditable="true"]:visible').first();
   const card = editor.locator('xpath=ancestor::*[@data-composer-card][1]');
   const ghost = card.locator('[data-next-prompt-ghost]'), hint = card.locator('[data-next-prompt-hint]');
+  const sendButton = card.getByRole('button', { name: /^send(?: message)?$/i });
+  const access = card.getByRole('button', { name: /^Access mode, current:/ });
+  const model = card.getByRole('button', { name: /^Select model/ });
   const list = card.locator('[data-trigger-menu] [role=listbox]');
   const group = page.locator('[data-row-key^="workspace:"]').filter({ hasText: 'Native Fixture' }).first();
   const newButton = group.getByRole('button', { name: /new (session|chat|conversation)/i });
-  const wire = [];
+  const wire = []; let readsStarted = 0;
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin === f.origin && url.pathname === resultPath) readsStarted++;
+  });
   page.on('response', response => {
     const url = new URL(response.url());
     if (url.origin !== f.origin || url.pathname !== resultPath) return;
@@ -59,9 +67,12 @@ export function scenarios(f, records, log, shot) {
     await until(async () => await native() === '', 'native editor cleared');
   }
   const draft = s => until(async () => await native() === s, `native input exactly ${JSON.stringify(s)}`);
-  const show = s => until(async () => await ghost.isVisible() && await ghost.textContent() === s && await hint.isVisible() &&
-    /Tab/i.test(await hint.textContent()), `visible ghost + hint ${JSON.stringify(s)}`);
-  const hidden = () => until(async () => await ghost.count() === 0 && await hint.count() === 0, 'no painted ghost/hint');
+  const painted = locator => locator.evaluateAll(nodes => nodes.some(node => node.checkVisibility({ opacityProperty: true, visibilityProperty: true })));
+  const show = s => until(async () => await painted(ghost) && await ghost.textContent() === s, `visible ghost ${JSON.stringify(s)}`);
+  const showHint = () => until(async () => await painted(hint) && await hint.locator('kbd').textContent() === 'Tab' &&
+    (await hint.textContent()).replace(/\s/g, '') === 'TabInsert', 'visible Tab Insert hint');
+  const noHint = () => until(async () => !await painted(hint), 'no painted hint');
+  const hidden = () => until(async () => !await painted(ghost) && !await painted(hint), 'no painted ghost/hint');
   async function press(key) {
     const handle = await page.evaluateHandle(code => ({ result: new Promise(resolve => {
       const watch = event => {
@@ -91,8 +102,8 @@ export function scenarios(f, records, log, shot) {
     return { ...state, counts: counts() };
   }
   const observe = async label => log(label, await snapshot());
-  async function geometry(prefix) {
-    const bounds = await card.evaluate((c, hasPrefix) => {
+  async function prefixGeometry() {
+    const bounds = await card.evaluate(c => {
       const rects = node => {
         if (!node) return [];
         const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), glyphs = [];
@@ -102,17 +113,17 @@ export function scenarios(f, records, log, shot) {
         return glyphs.filter(x => x.width && x.height).map(x => ({ x: x.x, y: x.y, r: x.right, b: x.bottom }));
       };
       const rendered = rects(c.querySelector('[data-next-prompt-ghost]'));
-      const native = rects(c.querySelector(hasPrefix ? '[data-composer-input]' : '[data-composer-placeholder]'));
+      const native = rects(c.querySelector('[data-composer-input]'));
       const overlaps = rendered.some(a => native.some(b => Math.min(a.r, b.r) - Math.max(a.x, b.x) > 1.5 && Math.min(a.b, b.b) - Math.max(a.y, b.y) > 1.5));
       return { rendered, native, overlaps };
-    }, prefix);
-    log('native text geometry', bounds); assert.ok(bounds.rendered.length); if (prefix) assert.ok(bounds.native.length);
+    });
+    log('native prefix/suffix geometry', bounds); assert.ok(bounds.rendered.length && bounds.native.length);
     assert.equal(bounds.overlaps, false);
   }
   async function put(key) { if (await native() !== '') await clear(); await type(cases[key][0]); await draft(cases[key][0]); }
   async function sendDraft(key) {
     const id = await sid(), from = records.length; await draft(cases[key][0]);
-    await card.getByRole('button', { name: /^send(?: message)?$/i }).click();
+    await sendButton.click();
     const user = await until(() => records.slice(from).find(r => admitted(r) && r.sessionId === id), `${key}: real user admission`);
     assert.equal(user.example, key); log('explicit native send', { key, id, seq: user.seq }); return { key, id, from };
   }
@@ -149,9 +160,11 @@ export function scenarios(f, records, log, shot) {
   }
   const uc = {};
   uc['UC-001'] = async () => {
-    const { k } = await offer('bench'); await editor.focus(); await show(cases.bench[2]); await draft(''); await focused(); await geometry(false);
+    const { k } = await offer('bench'); await editor.focus(); await showHint(); await draft(''); await focused();
+    assert.ok(await sendButton.isDisabled());
     const before = counts(); await observe('UC-001 before Tab: ghost only'); await shot('UC-001-before-tab');
     const e = await press('Tab'); assert.ok(e.editor && e.consumed); await draft(cases.bench[2]); await hidden(); await focused();
+    assert.ok(await sendButton.isEnabled());
     await observe('UC-001 after Tab: native draft only'); await shot('UC-001-after-tab');
     await page.keyboard.press('ArrowLeft'); for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft');
     await page.keyboard.type('weigh'); await draft(cases.edited[0]); assert.deepEqual(counts(), before);
@@ -171,7 +184,7 @@ export function scenarios(f, records, log, shot) {
   };
   uc['UC-003'] = async () => {
     await offer('prefix'); const s = cases.prefix[2], p = s.slice(0, 7), n = counts();
-    await type(p); await draft(p); await show(s.slice(p.length)); await geometry(true); await shot('UC-003-prefix');
+    await type(p); await draft(p); await show(s.slice(p.length)); await showHint(); await prefixGeometry(); await shot('UC-003-prefix');
     assert.ok((await press('Tab')).consumed); await draft(s); await page.keyboard.press('Meta+z'); await draft(p); await hidden();
     assert.deepEqual(counts(), n); await observe('UC-003 native Undo returned to the matching prefix');
     const held = await send('delayed'), k = await end(held); await signal('delayed', 'hold', 'side', held.from);
@@ -192,17 +205,20 @@ export function scenarios(f, records, log, shot) {
     await offer('noMatch'); const total = side(), s = cases.noMatch[2], p = '/zzfixtureonly'; assert.ok(s.startsWith(p));
     const rpc = new URL('/api/skills/list', f.origin).href, gate = Promise.withResolvers(); let hits = 0;
     const hold = async route => { hits++; await gate.promise; await route.fallback(); }; await page.route(rpc, hold);
+    let readCount;
     try {
       await page.reload({ waitUntil: 'domcontentloaded' }); await editor.waitFor(); await until(() => hits, 'real skills catalog request pending');
-      await editor.focus(); await show(s); await type(p); await draft(p); await list.waitFor();
+      await editor.focus(); await show(s); await showHint(); readCount = readsStarted;
+      await type(p); await draft(p); await list.waitFor();
       await until(async () => !await list.getAttribute('aria-activedescendant') && !await list.locator('[role=option][aria-selected=true]').count(), 'open native menu with no selection');
-      await hidden(); const initial = counts(); await observe('UC-004 eligible prefix; real native menu open without a highlight'); await shot('UC-004-no-highlight');
+      await hidden(); const initial = counts(); await observe('UC-004 / UC-009 eligible prefix; real native menu open without a highlight'); await shot('UC-004-no-highlight');
       const e = await nativeTraversal(); assert.ok(e.editor); assert.equal((await snapshot()).focus, false); assert.deepEqual(counts(), initial);
       if (await list.isVisible()) { const bounds = await card.boundingBox(); await page.mouse.click(Math.max(1, bounds.x - 6), Math.max(1, bounds.y - 8)); }
       await editor.focus(); await page.keyboard.press('Meta+ArrowRight');
     } finally { gate.resolve(); await page.unroute(rpc, hold); }
-    await show(s.slice(p.length)); await draft(p); assert.equal(side(), total); await observe('UC-004 same offer eligible after menu closes');
-    const toolbar = card.locator('button[aria-haspopup=listbox]:visible').first(); await toolbar.focus();
+    await show(s.slice(p.length)); await showHint(); await draft(p); assert.equal(side(), total); assert.equal(readsStarted, readCount);
+    await observe('UC-004 / UC-009 hint and same suffix returned after menu closed, without another read');
+    const toolbar = card.locator('button[aria-haspopup=listbox]:visible').first(); await toolbar.focus(); await noHint();
     const x = await nativeTraversal(); assert.equal(x.editor, false); await nativeTraversal('Shift+Tab'); await draft(p);
     await observe('UC-004 forward/reverse navigation outside editor did not accept');
   };
@@ -222,21 +238,154 @@ export function scenarios(f, records, log, shot) {
     await page.getByText(cases.b[1], { exact: true }).first().waitFor(); assert.deepEqual(counts(), n);
     await observe('UC-005 reopening history did not trigger inference or lose replies');
   };
+  async function failedOffer() {
+    const before = side(), t = await send('fail'), k = await end(t);
+    const fail = await signal('fail', 'finish', 'side', t.from);
+    assert.equal(fail.kind, 'error'); assert.equal(side(), before + 1);
+    await until(() => wire.find(r => r.sessionId === k.sessionId && r.endSeq === k.endSeq && r.status === 204), 'failed side read settled 204');
+    await draft(''); await hidden(); return k;
+  }
+  async function capture(label) {
+    const measured = await measureComposer(f, card);
+    logComposer(log, label, measured); await shot(label);
+    return measured;
+  }
+  async function pair(label, key, options) {
+    await clear(); await hidden();
+    const empty = await capture(`${label}-no-offer`); assertEmpty(empty);
+    const value = cases[key][2];
+    await offer(key); await editor.focus(); await showHint(); await draft('');
+    const before = counts(), reads = readsStarted, painted = await capture(`${label}-before-tab`);
+    assert.ok(await sendButton.isDisabled());
+    const event = await press('Tab'); assert.ok(event.editor && event.consumed);
+    await draft(value); await hidden(); assert.ok(await sendButton.isEnabled());
+    const accepted = await capture(`${label}-after-tab`);
+    const state = await snapshot();
+    assert.ok(state.focus && state.collapsed); assert.equal(state.offset, value.length);
+    assert.deepEqual(state.counts, before); assert.equal(readsStarted, reads);
+    log('same offer accepted exactly once without admission, reply, inference or read', { label, before, after: state.counts, reads, caret: state.offset });
+    assertPair(empty, painted, accepted, value, key === 'wrapped', options);
+    return empty;
+  }
+  async function pairAllThemes(id, key, size) {
+    await page.setViewportSize(size);
+    const baselines = [];
+    for (const theme of themes) {
+      await useTheme(page, theme);
+      baselines.push(await pair(`${id}-${theme}-${size.width}x${size.height}`, key));
+    }
+    assertThemeChange(...baselines);
+    return baselines;
+  }
+  uc['UC-007'] = async () => {
+    await page.setViewportSize(wide); await failedOffer();
+    await pairAllThemes('UC-007', 'short', wide);
+  };
+  uc['UC-008'] = async () => {
+    await page.setViewportSize(wide); await failedOffer();
+    await useTheme(page, 'light');
+    const reference = await pair('UC-008-light-1340x880-rtl', 'rtl', { direction: 'rtl' });
+    const wrapped = await pairAllThemes('UC-008', 'wrapped', narrow);
+    for (const state of wrapped) assert.ok(state.usable.w < reference.usable.w - 1, 'Narrow fixture must actually narrow the text area');
+    await useTheme(page, 'light');
+    for (const width of [440, 414, 390, 360]) {
+      await page.setViewportSize({ ...wide, width }); await failedOffer();
+      const phone = await pair(`UC-008-light-${width}x880-compact`, 'short', { responsive: true, compact: width === 360 });
+      assert.equal(phone.viewport.width, width);
+      assert.ok(phone.row.h === reference.row.h && phone.usable.w < wrapped[0].usable.w);
+    }
+    await page.setViewportSize(wide); await useTheme(page, 'dark');
+  };
+  uc['UC-009'] = async () => {
+    await offer('short'); await editor.focus(); await showHint();
+    const value = cases.short[2], before = counts(), readCount = readsStarted;
+    const point = await hint.evaluate(h => {
+      const b = h.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      const interactive = 'button, a[href], [role=button], input, select, textarea, [tabindex], [contenteditable]';
+      return { x, y, passive: h.tabIndex < 0 && !h.matches(interactive) && !h.querySelector(interactive),
+        untargetable: Boolean(hit && !h.contains(hit) && !hit.closest(interactive)) };
+    });
+    assert.ok(point.passive && point.untargetable, 'The keycap and label are not an extra focus stop or pointer target');
+    await page.mouse.click(point.x, point.y); await draft(''); await show(value);
+    await access.focus(); assert.equal((await snapshot()).focus, false); await noHint(); await show(value);
+    assert.equal((await nativeTraversal()).editor, false);
+    await editor.focus(); await showHint();
+    const back = await nativeTraversal('Shift+Tab'); assert.ok(back.editor && back.shift); assert.equal((await snapshot()).focus, false);
+    await noHint(); await show(value);
+    const accessItem = page.getByText('Read Only', { exact: true });
+    const modelItem = page.getByRole('menuitem', { name: /\bModel\b.*\bScripted fixture\b/i });
+    for (const [control, item] of [[access, accessItem], [model, modelItem]]) {
+      await control.focus(); await control.click(); await item.waitFor({ state: 'visible' });
+      await noHint(); assert.equal((await press('Escape')).editor, false);
+      await item.waitFor({ state: 'hidden' });
+      await draft(''); await editor.focus(); await showHint();
+    }
+    assert.deepEqual(counts(), before); assert.equal(readsStarted, readCount);
+    await observe('UC-009 blur/reverse/pointer/access/model left one cached offer; refocus restored the hint');
+  };
+  uc['UC-010'] = async () => {
+    await page.setViewportSize(wide); await useTheme(page, 'dark'); await failedOffer();
+    const a = await sid(), aBase = await capture('UC-010-dark-1340x880-empty-A');
+    await page.setViewportSize(narrow); await failedOffer();
+    const narrowBase = await capture('UC-010-dark-760x880-empty');
+    await offer('wrapped'); await editor.focus(); await showHint();
+    const wrapped = await capture('UC-010-dark-760x880-before-escape');
+    assert.ok(wrapped.ghost.painted && wrapped.ghost.lines.length > 1);
+    const before = counts(); await press('Escape'); await hidden();
+    assertRestored(narrowBase, await capture('UC-010-dark-760x880-after-escape'));
+    assert.ok((await nativeTraversal()).editor); assert.equal((await snapshot()).focus, false); assert.deepEqual(counts(), before);
+    await page.setViewportSize(wide);
+    await until(async () => {
+      const bounds = await card.boundingBox(); return bounds && Math.abs(bounds.width - aBase.card.w) <= 1;
+    }, 'native card back at its wide baseline after sidebar reflow');
+    const blank = await newSession(); await failedOffer();
+    const blankBase = await capture('UC-010-dark-1340x880-empty-B');
+    await selectSession(a); const { k: shown } = await offer('short');
+    await editor.focus(); await showHint(); await selectSession(blank); await hidden();
+    const selected = await capture('UC-010-dark-1340x880-switched-to-empty-B');
+    assert.equal(selected.sessionId, blank); assertRestored(blankBase, selected);
+    await selectSession(a); await show(cases.short[2]);
+    const failed = await failedOffer(); await probe(shown, 204);
+    assertRestored(aBase, await capture('UC-010-dark-1340x880-failed-A'));
+    const n = counts(), from = wire.length;
+    await page.reload({ waitUntil: 'domcontentloaded' }); await editor.waitFor(); await until(async () => await sid() === a, 'reloaded failed Session A');
+    await until(() => wire.slice(from).some(r => r.sessionId === a && r.endSeq === failed.endSeq && r.status === 204), 'reconnect failed result stayed 204');
+    await hidden(); assertRestored(aBase, await capture('UC-010-dark-1340x880-reconnected-A'));
+    assert.deepEqual(counts(), n);
+    await observe('UC-010 Escape, session switch, invalidation and reconnect restored native presentation; deselection is shared with UC-006');
+  };
   uc['UC-006'] = async () => {
-    const before = side(), failed = await send('fail'), fk = await end(failed); const ff = await signal('fail', 'finish', 'side', failed.from);
-    assert.equal(ff.kind, 'error'); await until(() => wire.find(r => r.sessionId === fk.sessionId && r.endSeq === fk.endSeq && r.status === 204), 'failed side read settled 204');
-    await hidden(); await type('Editing after the failure.'); await draft('Editing after the failure.'); assert.equal(side(), before + 1);
+    await page.setViewportSize(wide);
+    const before = side(); await failedOffer();
+    await type('Editing after the failure.'); await draft('Editing after the failure.'); assert.equal(side(), before + 1);
     await observe('UC-006 error did not block edits or retry');
-    const { k: rk } = await offer('recover'); await editor.focus(); assert.ok((await press('Tab')).consumed);
+    const { k: rk } = await offer('recover'); await editor.focus(); await showHint(); assert.ok((await press('Tab')).consumed);
     await draft(cases.recover[2]); await hidden(); const acceptedId = await sid();
-    await newSession(); const held = await send('unload'), hk = await end(held); await signal('unload', 'hold', 'side', held.from); await hidden();
+    const paintedId = await newSession(); await failedOffer();
+    const base = await measureComposer(f, card); assertEmpty(base);
+    const restoreLabel = `UC-010-${base.theme}-${wide.width}x${wide.height}`;
+    logComposer(log, `${restoreLabel}-unload-baseline`, base); await shot(`${restoreLabel}-unload-baseline`);
+    const { k: paintedKey } = await offer('wrapped');
+    await newSession(); const held = await send('unload'), hk = await end(held);
+    await signal('unload', 'hold', 'side', held.from); await hidden();
+    await selectSession(paintedId); await show(cases.wrapped[2]); await editor.focus(); await showHint();
+    const painting = await capture(`${restoreLabel}-before-disable`);
+    assert.ok(painting.ghost?.painted && painting.hint && !painting.placeholder?.painted);
+    assert.ok(!records.slice(held.from).some(r => r.adapter === 'abort' && r.example === 'unload'), 'The held job remains pending until actual deselection');
     const sideBeforeDisable = side(); await f.disable(); await signal('unload', 'abort', 'side', held.from); await f.release('unload');
-    const fin = await signal('unload', 'finish', 'side', held.from); assert.ok(fin.late); await probe(hk, 404); await probe(rk, 404);
-    await until(async () => await page.locator('[data-next-prompt-room]').count() === 0, 'client layout seat actually unmounted');
-    const reads = wire.length; await selectSession(acceptedId); await draft(cases.recover[2]); await hidden(); await editor.focus();
+    const fin = await signal('unload', 'finish', 'side', held.from); assert.ok(fin.late);
+    await probe(hk, 404); await probe(rk, 404); await probe(paintedKey, 404);
+    await until(async () => !await page.locator('[data-next-prompt-ghost], [data-next-prompt-hint], [data-next-prompt-room]').count(), 'client presentation actually unmounted');
+    assertRestored(base, await capture(`${restoreLabel}-disabled-restored`));
+    await editor.focus(); assert.ok((await nativeTraversal()).editor); assert.equal((await snapshot()).focus, false);
+    await observe('UC-010 actual deselection removed a painted ghost and restored the empty composer and native Tab');
+    const reads = readsStarted, responses = wire.length;
+    await selectSession(acceptedId); await draft(cases.recover[2]); await hidden(); await editor.focus();
     const noHandler = await nativeTraversal(); assert.ok(noHandler.editor && !noHandler.consumed); assert.equal((await snapshot()).focus, false);
     await editor.focus(); await page.keyboard.press('Meta+ArrowRight'); await type(' Edited.'); await draft(cases.recover[2] + ' Edited.');
-    const t = await send('disabled'); await end(t); await hidden(); assert.equal(side(), sideBeforeDisable); assert.equal(wire.length, reads, 'no new reads after unload');
+    const t = await send('disabled'); await end(t); await hidden(); assert.equal(side(), sideBeforeDisable);
+    assert.deepEqual([readsStarted, wire.length], [reads, responses], 'no new reads after unload');
     await observe('UC-006 retained editable draft and native send/navigation after unload');
   };
   return {

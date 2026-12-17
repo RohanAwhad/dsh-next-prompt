@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
     const React = require('react');
     const h = React.createElement;
     const OVERLAY = 'conversation.input.overlay';
-    const ROOM = 'conversation.input.left';
+    const RIGHT = 'conversation.input.right';
     const NS = 'nextPrompt';
     const number = n => Number.isSafeInteger(n) && n >= 0;
     const sameKey = (a, b) => a === b || (!!a && !!b && a.sessionId === b.sessionId && a.turn === b.turn && a.endSeq === b.endSeq);
@@ -128,6 +128,11 @@ window.__ModuleLoader__.load({
       if (suffix) return { offer, suffix, draft: input.draft, rev: input.draftRev };
     }
 
+    function insertionSpan(actions, { draft, rev }) {
+      const span = actions.captureInsertion();
+      if (span && number(rev) && span.draftRev === rev && span.start === draft.length && span.end === span.start) return span;
+    }
+
     function handleKey(event, editor, live, painted, actions, feed) {
       if (event.type !== 'keydown') return;
       const { gesture: g, context } = event;
@@ -137,68 +142,77 @@ window.__ModuleLoader__.load({
       if (!next || next.offer !== painted?.offer || next.rev !== painted.rev || next.suffix !== painted.suffix) return;
       if (g.code === 'Escape') { feed.dismiss(next.offer); return; }
       if (!endSelection(editor, next.draft)) return;
-      const span = actions.captureInsertion();
-      if (!span || !number(next.rev) || span.draftRev !== next.rev || span.start !== next.draft.length || span.end !== span.start) return;
-      if (actions.insertText(next.suffix, span) === true) {
+      const span = insertionSpan(actions, next);
+      if (span && actions.insertText(next.suffix, span) === true) {
         feed.dismiss(next.offer);
         event.consume();
       }
     }
 
-    /** Borrow only geometry: no writes to the native input, placeholder, selection or layout. */
-    function textLayout(anchor, editor, draft) {
-      const doc = editor.ownerDocument;
-      const card = anchor.closest('[data-composer-card]');
-      const base = anchor.getBoundingClientRect(), box = editor.getBoundingClientRect();
-      const css = getComputedStyle(editor);
-      const left = box.left + parseFloat(css.paddingLeft), right = box.right - parseFloat(css.paddingRight);
-      const line = parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.4;
-      let top = box.top + parseFloat(css.paddingTop), indent = 0, direction = css.direction;
-      const range = doc.createRange();
+    // A paint-only mirror starts at the native line origin, including after scrolling.
+    function textLayout(anchor, editor, scroll, draft) {
+      if (editor.textContent !== draft || !scroll.clientWidth || !scroll.clientHeight) return;
+      const base = anchor.getBoundingClientRect(), box = editor.getBoundingClientRect(), clip = scroll.getBoundingClientRect();
+      const clipLeft = clip.left + scroll.clientLeft, clipTop = clip.top + scroll.clientTop;
+      const css = getComputedStyle(editor), px = prop => parseFloat(css[prop]) || 0;
+      const left = px('borderLeftWidth') + px('paddingLeft'), right = px('borderRightWidth') + px('paddingRight');
+      const top = px('borderTopWidth') + px('paddingTop'), width = box.width - left - right;
+      if (width <= 0) return;
+      const line = editor.firstElementChild ?? editor;
       if (draft) {
+        const doc = editor.ownerDocument;
         const tail = doc.createTreeWalker(editor, NodeFilter.SHOW_TEXT).lastChild();
-        if (!tail || editor.textContent !== draft) return;
+        if (!tail) return;
+        const range = doc.createRange();
         range.setStart(tail, tail.length);
         range.collapse(true);
         const caret = range.getBoundingClientRect();
-        const clip = card.querySelector('[data-input-scroll]').getBoundingClientRect();
-        if (!caret.height || caret.bottom <= clip.top || caret.top >= clip.bottom) return;
-        direction = getComputedStyle(tail.parentElement).direction;
-        top = caret.top - (line - caret.height) / 2;
-        indent = direction === 'rtl' ? right - caret.right : caret.left - left;
-      } else {
-        const placeholder = card.querySelector('[data-composer-placeholder]');
-        if (placeholder) {
-          range.selectNodeContents(placeholder);
-          const bounds = range.getBoundingClientRect();
-          top = Math.max(top, bounds.bottom + (line - bounds.height) / 2 + 2, bounds.bottom + 2);
-        }
+        if (!caret.height || caret.bottom <= clipTop || caret.top >= clipTop + scroll.clientHeight) return;
       }
-      return { left: left - base.left, top: top - base.top, width: right - left, textIndent: Math.max(0, indent), direction,
-        fontFamily: css.fontFamily, fontSize: css.fontSize, fontWeight: css.fontWeight, letterSpacing: css.letterSpacing, lineHeight: `${line}px` };
+      const { fontFamily, fontSize, fontWeight, fontStyle, fontStretch, fontKerning, fontFeatureSettings,
+        letterSpacing, wordSpacing, lineHeight, textAlign, whiteSpace, wordBreak, overflowWrap, tabSize } = getComputedStyle(line);
+      return {
+        clip: { left: clipLeft - base.left, top: clipTop - base.top, width: scroll.clientWidth, height: scroll.clientHeight },
+        body: { left: box.left + left - clipLeft, top: box.top + top - clipTop, width,
+          fontFamily, fontSize, fontWeight, fontStyle, fontStretch, fontKerning, fontFeatureSettings,
+          letterSpacing, wordSpacing, lineHeight, textAlign, whiteSpace, wordBreak, overflowWrap, tabSize },
+        heightInset: css.boxSizing === 'border-box' ? top + px('paddingBottom') + px('borderBottomWidth') : 0,
+      };
     }
 
-    // The overlay is a zero-height anchor. Only our own optional in-card seat reserves overflow;
-    // native controls keep their place in the toolbar, and no host placeholder needs hiding.
-    function reserveRoom(anchor) {
-      const card = anchor.closest('[data-composer-card]');
-      const room = card?.querySelector('[data-next-prompt-room]');
-      if (!room) return;
-      const body = anchor.firstElementChild;
-      const scroll = card.querySelector('[data-input-scroll]');
-      const extra = body && scroll ? body.getBoundingClientRect().bottom - scroll.getBoundingClientRect().bottom - parseFloat(getComputedStyle(card).rowGap) : 0;
-      room.hidden = !(extra > 0);
-      if (!room.hidden) {
-        const buttonHeight = Math.max(0, ...Array.from(card.querySelectorAll('button'), el => el.getBoundingClientRect().height));
-        room.style.height = `${Math.ceil(2 * (extra + 3) + buttonHeight)}px`;
-      }
+    // Only this painted occurrence may hide its empty placeholder or size its native text region.
+    function presentationCSS(id, empty, height) {
+      const scroll = `[data-composer-card]:has(> [data-composer-overlay] [data-next-prompt-paint="${id}"]) > [data-input-scroll]`;
+      return `${empty ? `${scroll} > * > [data-composer-placeholder] { visibility: hidden; }` : ''}
+        ${height > 0 ? `${scroll} > * > [data-composer-input] { height: ${height}px; }` : ''}`;
+    }
+
+    function hintsByCard() {
+      const cards = new WeakMap();
+      return card => {
+        if (!cards.has(card)) {
+          let binding;
+          const listeners = new Set();
+          cards.set(card, {
+            current: () => binding,
+            publish(next) {
+              if (next === binding) return;
+              binding = next;
+              for (const notify of [...listeners]) notify();
+            },
+            subscribe(notify) { listeners.add(notify); return () => listeners.delete(notify); },
+          });
+        }
+        return cards.get(card);
+      };
     }
 
     function observeComposer({ ctx, binding, actions, feed, anchor, painted, update }) {
       const { sessionId, session, ctx: scope } = binding;
       const card = anchor.closest('[data-composer-card]');
-      const editor = card?.querySelector('[data-composer-input]');
-      if (!editor || ctx.sessions.binding(sessionId) !== binding) return;
+      const scroll = card?.querySelector(':scope > [data-input-scroll]');
+      const editor = scroll?.querySelector('[data-composer-input]');
+      if (!editor || anchor.closest('[data-composer-overlay]')?.parentElement !== card || ctx.sessions.binding(sessionId) !== binding) return;
       const occurrence = card.closest('[data-conversation-session]');
       const input = scope.get('conversation').input.for(scope).state;
       const menu = () => ctx.get('inputTriggers')?.sessionOf(scope).menu;
@@ -207,7 +221,8 @@ window.__ModuleLoader__.load({
       const doc = editor.ownerDocument;
       function live() {
         if (!feed.current() || ctx.sessions.binding(sessionId) !== binding || !occurrence || occurrence.dataset.conversationSession !== sessionId ||
-            editor.closest('[data-conversation-session]') !== occurrence || editor.closest('[data-composer-card]') !== card || !editor.isConnected || !editor.isContentEditable ||
+            editor.closest('[data-conversation-session]') !== occurrence || editor.closest('[data-composer-card]') !== card ||
+            anchor.closest('[data-composer-card]') !== card || !anchor.isConnected || !editor.isConnected || !editor.isContentEditable ||
             editor.closest('[inert], [hidden], [aria-hidden="true"], [aria-disabled="true"]') || editor.hasAttribute('data-composer-composing') ||
             !editor.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return;
         return preview(feed, input.getSnapshot(), session.getSnapshot(), menu()?.getSnapshot().open || popup()?.getSnapshot().open ||
@@ -216,14 +231,15 @@ window.__ModuleLoader__.load({
       function refresh() {
         const next = live();
         if (!next || (doc.activeElement === editor && !endSelection(editor, next.draft))) { update(null); return; }
-        const layout = textLayout(anchor, editor, next.draft);
-        update(layout ? { ...next, binding, layout } : null);
+        const layout = textLayout(anchor, editor, scroll, next.draft);
+        update(layout ? { ...next, binding, layout, ready: doc.activeElement === editor && !!insertionSpan(actions, next) } : null);
       }
       const onSelection = () => { if (doc.activeElement === editor) refresh(); };
       const off = [feed, input, session, menu(), popup(), status].filter(Boolean).map(store => store.subscribe(refresh));
       off.push(ctx.shortcuts.observeFixedInput(event => handleKey(event, editor, live, painted.current, actions, feed)));
       const resize = new ResizeObserver(refresh);
       resize.observe(editor);
+      resize.observe(scroll);
       const mutation = new MutationObserver(refresh);
       const attrs = { attributes: true, attributeFilter: ['inert', 'hidden', 'aria-hidden', 'aria-disabled', 'contenteditable', 'data-composer-composing'] };
       mutation.observe(editor, { ...attrs, characterData: true, childList: true, subtree: true });
@@ -231,7 +247,7 @@ window.__ModuleLoader__.load({
       doc.addEventListener('selectionchange', onSelection);
       editor.addEventListener('focus', refresh);
       editor.addEventListener('blur', refresh);
-      card.querySelector('[data-input-scroll]')?.addEventListener('scroll', refresh);
+      scroll.addEventListener('scroll', refresh);
       refresh();
       return () => {
         off.forEach(dispose => dispose());
@@ -240,44 +256,132 @@ window.__ModuleLoader__.load({
         doc.removeEventListener('selectionchange', onSelection);
         editor.removeEventListener('focus', refresh);
         editor.removeEventListener('blur', refresh);
-        card.querySelector('[data-input-scroll]')?.removeEventListener('scroll', refresh);
-        const room = card.querySelector('[data-next-prompt-room]');
-        if (room) room.hidden = true;
+        scroll.removeEventListener('scroll', refresh);
         painted.current = null;
       };
     }
 
-    function Overlay({ ctx, binding, feed, inputActions, t }) {
-      const anchor = React.useRef(null), painted = React.useRef(null);
-      const [view, update] = React.useState(null);
-      React.useLayoutEffect(() => observeComposer({ ctx, binding, feed, actions: inputActions, anchor: anchor.current, painted, update }), [ctx, binding, feed, inputActions]);
+    function Overlay({ ctx, binding, feed, inputActions, hintFor }) {
+      const id = React.useId(), anchor = React.useRef(null), body = React.useRef(null);
+      const painted = React.useRef(null), hint = React.useRef(null);
+      const [view, update] = React.useState(null), [height, setHeight] = React.useState(0);
+      React.useLayoutEffect(() => {
+        const card = anchor.current.closest('[data-composer-card]');
+        if (!card) return;
+        const channel = hint.current = hintFor(card);
+        const dispose = observeComposer({ ctx, binding, feed, actions: inputActions, anchor: anchor.current, painted, update });
+        return () => { dispose?.(); channel.publish(undefined); hint.current = null; };
+      }, [ctx, binding, feed, inputActions, hintFor]);
       const visible = view?.binding === binding && feed.current() === view.offer ? view : null;
-      React.useLayoutEffect(() => { painted.current = visible; reserveRoom(anchor.current); });
-      return h('div', { ref: anchor, style: { position: 'absolute', inset: '0 0 auto', pointerEvents: 'none', userSelect: 'none' } }, visible &&
-        h('div', { style: { ...visible.layout, position: 'absolute', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-secondary)' } },
-          h('span', { 'data-next-prompt-ghost': '' }, visible.suffix),
-          h('small', { 'data-next-prompt-hint': '', style: { display: 'inline-block', marginInlineStart: '0.7em', textIndent: 0,
-            fontSize: '0.78em', lineHeight: 1.3, whiteSpace: 'nowrap', color: 'var(--dsw-alias-label-tertiary)' } }, t('accept'))));
+      const showing = visible !== null;
+      React.useLayoutEffect(() => {
+        if (!body.current) return;
+        const text = body.current;
+        const resize = new ResizeObserver(() => setHeight(text.getBoundingClientRect().height));
+        resize.observe(text);
+        return () => resize.disconnect();
+      }, [showing]);
+      React.useLayoutEffect(() => {
+        const measured = body.current?.getBoundingClientRect().height ?? 0;
+        setHeight(measured);
+        painted.current = measured > 0 ? visible : null;
+        hint.current?.publish(painted.current?.ready ? binding : undefined);
+      });
+      return h('div', { ref: anchor, 'aria-hidden': true, style: { position: 'absolute', inset: '0 0 auto', pointerEvents: 'none', userSelect: 'none' } }, visible &&
+        h(React.Fragment, null,
+          h('div', { 'data-next-prompt-paint': id, style: { ...visible.layout.clip, position: 'absolute', overflow: 'hidden' } },
+            h('div', { ref: body, dir: 'auto', style: { ...visible.layout.body, position: 'absolute', color: 'var(--dsw-alias-label-caption, var(--dsw-alias-label-tertiary))' } },
+              visible.draft && h('span', { style: { color: 'transparent' } }, visible.draft),
+              h('span', { 'data-next-prompt-ghost': '' }, visible.suffix))),
+          h('style', null, presentationCSS(id, visible.draft === '', height ? height + visible.layout.heightInset : 0))));
+    }
+
+    function hintPosition(row, model, label, occupied, compact = false) {
+      if (!model.width || !model.height || !label.width || !label.height) return null;
+      const right = model.left - (compact ? 0.5 : 6), left = right - label.width;
+      const top = model.top + (model.height - label.height) / 2, bottom = top + label.height;
+      if (left < row.left + 4 || top < row.top || bottom > row.bottom || occupied.some(rect =>
+        rect.width && rect.height && rect.right + (compact ? 0.5 : 3) > left && rect.left < right && rect.bottom > top && rect.top < bottom)) return null;
+      return { left, top };
+    }
+
+    function Hint({ binding, hintFor, t }) {
+      const anchor = React.useRef(null), label = React.useRef(null), stacked = React.useRef(null);
+      const [ready, setReady] = React.useState(null), [position, setPosition] = React.useState(null);
+      const eligible = Boolean(binding && ready === binding), tab = t('tab'), insert = t('insert');
+      React.useLayoutEffect(() => {
+        const card = anchor.current.closest('[data-composer-card]');
+        if (!card) return;
+        const hint = hintFor(card), sync = () => setReady(hint.current());
+        const off = hint.subscribe(sync);
+        sync();
+        return off;
+      }, [hintFor]);
+      React.useLayoutEffect(() => {
+        if (!eligible) { setPosition(null); return; }
+        const frame = anchor.current, text = label.current, compactText = stacked.current;
+        const row = frame.closest('[data-composer-card]')?.querySelector(':scope > [data-input-scroll]')?.nextElementSibling;
+        if (!row?.contains(frame)) { setPosition(null); return; }
+        // Skip slot wrappers. The pinned right seat and the following model share one native group.
+        const refresh = () => {
+          let model, group = frame.parentElement;
+          while (group && group !== row) {
+            model = group.lastElementChild?.querySelector('button[aria-haspopup="menu"]');
+            if (model && (frame.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
+            group = group.parentElement;
+          }
+          const bounds = frame.getBoundingClientRect();
+          let next = null;
+          if (group && group !== row && model && bounds.width && bounds.height) {
+            const rowBox = row.getBoundingClientRect(), modelBox = model.getBoundingClientRect();
+            const occupied = [row.firstElementChild, ...group.children].filter(node => node && !node.contains(frame) && !node.contains(model))
+              .map(node => node.getBoundingClientRect());
+            const regular = hintPosition(rowBox, modelBox, text.getBoundingClientRect(), occupied);
+            const point = regular ?? hintPosition(rowBox, modelBox, compactText.getBoundingClientRect(), occupied, true);
+            if (point) next = { left: (point.left - bounds.left) * frame.clientWidth / bounds.width,
+              top: (point.top - bounds.top) * frame.clientHeight / bounds.height, compact: !regular };
+          }
+          setPosition(old => old?.left === next?.left && old?.top === next?.top && old?.compact === next?.compact ? old : next);
+        };
+        const resize = new ResizeObserver(refresh);
+        for (const node of [frame, text, compactText, row, ...row.children]) resize.observe(node);
+        const mutation = new MutationObserver(refresh);
+        mutation.observe(row, { attributes: true, attributeFilter: ['data-model-compact', 'hidden'], childList: true, subtree: true });
+        refresh();
+        return () => { resize.disconnect(); mutation.disconnect(); };
+      }, [eligible, tab, insert]);
+      function renderLabel(compact) {
+        const shown = position?.compact === compact;
+        return h('span', { ref: compact ? stacked : label, 'data-next-prompt-hint': shown ? '' : undefined, style: {
+          position: 'absolute', left: shown ? position.left : 0, top: shown ? position.top : 0,
+          visibility: shown ? 'visible' : 'hidden', display: 'inline-flex', alignItems: 'center',
+          flexDirection: compact ? 'column' : 'row', gap: compact ? '1px' : '4px', whiteSpace: 'nowrap',
+          color: 'var(--dsw-alias-label-secondary)', fontSize: compact ? '9px' : '11px', lineHeight: compact ? '10px' : '16px',
+        } }, h('kbd', { style: { font: 'inherit', fontSize: compact ? '10px' : '11px', lineHeight: compact ? '11px' : '14px',
+          paddingInline: compact ? '2px' : '4px', borderRadius: '4px', border: '1px solid var(--dsw-alias-border-l2)' } }, tab),
+        ' ', h('span', { style: compact ? { letterSpacing: '-0.2px' } : undefined }, insert));
+      }
+      return h('span', { ref: anchor, 'aria-hidden': true, style: { position: 'absolute', inset: 0, pointerEvents: 'none', userSelect: 'none' } },
+        eligible && h(React.Fragment, null, renderLabel(false), renderLabel(true)));
     }
 
     function apply(ctx) {
-      const feeds = new WeakMap();
-      ctx.effect(() => ctx.locale.register(NS, { en: { accept: 'Tab to accept' }, zh: { accept: '按 Tab 采纳' } }));
-      ctx.slots.inject(ROOM, () => ctx.slots.register({ name: ROOM, id: 'next-prompt-clearance' }, () =>
-        h('span', { 'data-next-prompt-room': '', hidden: true, 'aria-hidden': true, style: { width: 0, pointerEvents: 'none' } })));
-      ctx.slots.inject(OVERLAY, () => ctx.slots.register({ name: OVERLAY, id: 'next-prompt', order: 10, locale: NS,
-        inject: id => ({ binding: ctx.sessions.binding(id) }),
-      }, function Entry(props) {
+      const feeds = new WeakMap(), hintFor = hintsByCard();
+      const inject = id => ({ binding: ctx.sessions.binding(id) });
+      ctx.effect(() => ctx.locale.register(NS, { en: { tab: 'Tab', insert: 'Insert' }, zh: { tab: 'Tab', insert: '插入' } }));
+      ctx.slots.inject(RIGHT, () => ctx.slots.register({ name: RIGHT, id: 'next-prompt-hint', order: 10, locale: NS, inject },
+        props => h(Hint, { ...props, hintFor })));
+      ctx.slots.inject(OVERLAY, () => ctx.slots.register({ name: OVERLAY, id: 'next-prompt', order: 10, inject }, function Entry(props) {
         const gen = ctx.connection.generation;
         const epoch = React.useSyncExternalStore(gen.subscribe, gen.getSnapshot);
         const { binding } = props;
         if (!epoch || !binding || ctx.sessions.binding(props.sessionId) !== binding) return null;
         if (!feeds.has(binding)) feeds.set(binding, offerFeed(binding, gen, () => ctx.sessions.binding(props.sessionId) === binding));
-        return h(Overlay, { ...props, key: `${props.sessionId}:${epoch.id}`, ctx, feed: feeds.get(binding) });
+        return h(Overlay, { ...props, key: `${props.sessionId}:${epoch.id}`, ctx, hintFor, feed: feeds.get(binding) });
       }));
     }
 
     return { inject: ['slots', 'sessions', 'uiSession', 'conversation', 'connection', 'shortcuts', 'locale'], apply,
-      testing: { validOffer, readExisting, offerFeed, endSelection, preview, handleKey, textLayout, reserveRoom, observeComposer } };
+      testing: { validOffer, readExisting, offerFeed, endSelection, preview, handleKey, textLayout, presentationCSS, hintsByCard, hintPosition, observeComposer } };
   },
 });

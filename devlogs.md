@@ -36,3 +36,16 @@
 
 - Captured [issue #3](https://github.com/RohanAwhad/dsh-next-prompt/issues/3) as [INT-002](<.hai/state.yaml#L109-L131>): a pale inline preview, a Tab Insert keycap in the toolbar, compact spacing, and in-place draft acceptance without sending.
 - The issue contains the current screenshot and approved mockup. The checkpoint preserves verbatim approval from this session and leaves INT-001 unchanged. No plugin implementation or installation changes.
+
+## 2026-12-17 — INT-002 spec accepted
+
+- [Spec v0.2.0](spec.md) and its [independent review](evidence/spec-review-INT-002.md) cover one Client-only milestone. The current eligible offer and native focus/selection drive the preview and toolbar hint; acceptance still uses the existing native draft transaction.
+- The gate retains the original component/native tests and adds paired light/dark and wrapped measurements in a disposable Harness profile. No Host, provider, or deployment changes are in scope.
+
+## 2026-12-17 — M-002 implementation and review fixes
+
+- The native composer now shows the suggestion in placeholder ink and leaves the text, caret, and Send behavior native. Long previews grow the text region, not the toolbar. The toolbar shows a passive Tab Insert hint next to the model only for the focused, eligible composer.
+- The first independent review found RTL text jumping on acceptance and the hint changing the native control row at phone widths. The ghost now uses the native paragraph’s content-derived direction. The hint uses the existing toolbar gap without contributing to native row sizing. Added real Arabic and 360/440 CSS-pixel regression cases.
+- The second independent review found a 414px viewport where the full horizontal label did not fit. The keycap and localized label now stack within the same native row when needed. Same-card pairs at 440, 414, 390, and 360 CSS px verify that the full hint stays visible and the native controls do not move or compact because of it.
+- Preserved initial fixture-only retry evidence (empty accessible line break, native access menu selector, transient responsive width) and both independent failure reports. No inference, request routing, or profile changes.
+- [Independent final verification: PASS](evidence/composer-polish/README.md). All 33 component tests passed without skips and the same ten native cases passed in fresh headless and headed profiles. The reviewed light, dark wrapped, and compact before/after pairs are retained on this branch.

@@ -32,9 +32,13 @@ test('one pinned ESM Host + lazy raw Web factory, one patch row, no install/buil
   const slots = [], refs = [], dictionaries = [];
   plugin.apply({ effect: f => f(), locale: { register: (ns, dict) => dictionaries.push([ns, dict]) },
     slots: { inject: (slot, f) => { refs.push(slot); f(); }, register: (row, component) => { slots.push(row); assert.equal(typeof component, 'function'); } } });
-  assert.deepEqual(refs.sort(), ['conversation.input.left', 'conversation.input.overlay']);
-  assert.ok(slots.some(r => r.name === 'conversation.input.overlay' && r.locale === dictionaries[0][0]));
-  assert.equal(dictionaries[0][1].en.accept, 'Tab to accept'); assert.match(dictionaries[0][1].zh.accept, /Tab/);
+  assert.deepEqual(refs.sort(), ['conversation.input.overlay', 'conversation.input.right']);
+  assert.deepEqual(slots.map(r => r.name).sort(), refs);
+  const [namespace, messages] = dictionaries[0];
+  assert.equal(dictionaries.length, 1);
+  assert.equal(slots.find(r => r.name === 'conversation.input.right').locale, namespace);
+  assert.equal(messages.en.tab, 'Tab'); assert.equal(messages.en.insert, 'Insert');
+  assert.equal(messages.zh.tab, 'Tab'); assert.equal(messages.zh.insert, '插入');
 });
 
 test('actual offline package includes runtime modules, two localized descriptions and a self-contained icon only', () => {
@@ -50,12 +54,19 @@ test('actual offline package includes runtime modules, two localized description
   assert.equal(run('python3', ['-c', 'import xml.etree.ElementTree as E; r=E.parse("icon.svg").getroot(); assert r.get("viewBox") and len(r); print(r.tag)']), '{http://www.w3.org/2000/svg}svg');
 });
 
-test('standalone origin and checkpoint provenance match the one approved intent; no DSH core changes', () => {
-  const base = '811cdf19d86548f878729ec92fc68f50871a8a4d';
+test('standalone origin, original setup and exact current checkpoint; composer polish does not touch Host or core', () => {
+  const setup = '811cdf19d86548f878729ec92fc68f50871a8a4d';
+  const base = 'ebeb31a02c1078c135a018e31836cfb65da7fd0c';
   assert.equal(run('git', ['remote', 'get-url', 'origin']), 'https://github.com/RohanAwhad/dsh-next-prompt.git');
-  run('git', ['merge-base', '--is-ancestor', base, 'refs/remotes/origin/main']);
-  const state = file('.hai/state.yaml');
-  assert.equal(createHash('sha256').update(state).digest('hex'), 'c395da1699f182e7555d2a9832523c2b26c321f2551e836ddd09ba35f769863e');
-  assert.deepEqual(parse(state).human_approved.intents.map(i => i.id), ['INT-001']);
-  assert.equal(run('git', ['diff', '--name-only', base, '--', 'apps', 'packages', '.hai']), '');
+  for (const commit of [setup, base]) run('git', ['merge-base', '--is-ancestor', commit, 'refs/remotes/origin/main']);
+  const state = readFileSync(join(root, '.hai/state.yaml'));
+  assert.equal(createHash('sha256').update(state).digest('hex'), '1b6f92fd371f41e5fca92e575dc1b4e6f6214eed315fec67abfca129fe414aca');
+  const { intents } = parse(state.toString('utf8')).human_approved;
+  assert.deepEqual(intents.map(i => i.id), ['INT-001', 'INT-002']);
+  assert.deepEqual(intents.flatMap(i => i.decisions.map(d => d.id)), ['DEC-001', 'DEC-002', 'DEC-003', 'DEC-004', 'DEC-005', 'DEC-006', 'DEC-007', 'DEC-008']);
+  assert.deepEqual(intents.flatMap(i => (i.instructions ?? []).map(ins => ins.id)), ['INS-001', 'INS-002']);
+  assert.equal(run('git', ['diff', '--name-only', setup, '--', 'apps', 'packages']), '');
+  const protectedPaths = ['.hai', 'apps', 'packages', 'index.js', 'host', 'package.json', 'cordis.patch.yml'];
+  assert.equal(run('git', ['diff', '--name-only', base, '--', ...protectedPaths]), '');
+  assert.equal(run('git', ['ls-files', '--others', '--exclude-standard', '--', ...protectedPaths]), '');
 });

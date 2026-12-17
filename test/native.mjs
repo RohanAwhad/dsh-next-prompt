@@ -44,17 +44,18 @@ async function main() {
     const { scenarios } = await import('./fixtures/scenarios.mjs');
     let frame = 0;
     const shot = async label => {
-      const file = `${String(++frame).padStart(2, '0')}-${label.replace(/[^a-zA-Z0-9_-]/g, '-')}.png`;
+      const file = `${String(++frame).padStart(2, '0')}-${mode}-${label.replace(/[^a-zA-Z0-9_-]/g, '-')}.png`;
       const page = fixture.page, address = new URL(page.url());
       assert.ok(address.origin === fixture.origin && !address.searchParams.has('token'), 'Refusing to capture an unclean fixture page');
       const visibleText = await page.locator('body').innerText({ timeout: 3000 });
       assert.ok(fixture.redact(visibleText) === visibleText, 'Refusing to capture a credential in visible text');
       const sensitiveFields = page.locator('input[type=password], input[autocomplete~="current-password"], input[autocomplete~="new-password"], input[autocomplete~="one-time-code"]');
-      await page.screenshot({ path: join(output, file), fullPage: true, animations: 'disabled', mask: [sensitiveFields] });
+      await page.screenshot({ path: join(output, file), fullPage: true, animations: 'disabled', caret: 'initial', mask: [sensitiveFields] });
       log('Screenshot', { file });
     };
     const driver = scenarios(fixture, records, log, shot);
-    const ids = ['UC-001', 'UC-002', 'UC-003', 'UC-004', 'UC-005', 'UC-006'];
+    // UC-006 actually unloads the bundle; UC-010 shares that last teardown.
+    const ids = ['UC-001', 'UC-002', 'UC-003', 'UC-004', 'UC-005', 'UC-007', 'UC-008', 'UC-009', 'UC-010', 'UC-006'];
     const exercise = async () => { for (const id of ids) await driver.run(id); fixture.assertOffline(); };
     const diagnose = async error => {
       await Promise.allSettled([driver.snapshot().then(s => log('State at failure', s)), shot('failure')]);
@@ -66,7 +67,7 @@ async function main() {
       signal.throwIfAborted();
       log('All native scenarios completed.');
     } else if (mode === 'manual') {
-      log(`Use the open, authenticated fixture browser at ${fixture.origin}. Controls: all, run UC-00N, release <gate>, disable, quit (or Ctrl-C).`);
+      log(`Use the open, authenticated fixture browser at ${fixture.origin}. Controls: all, run UC-001…UC-010, release <gate>, disable, quit (or Ctrl-C).`);
       terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY });
       const commands = async () => {
         for await (const line of terminal) {
@@ -76,7 +77,7 @@ async function main() {
           else if (cmd === 'run' && ids.includes(arg)) await driver.run(arg).then(undefined, diagnose);
           else if (cmd === 'release' && arg) await fixture.release(arg);
           else if (cmd === 'disable') await fixture.disable();
-          else log('Controls: all, run UC-00N, release <gate>, disable, quit.');
+          else log('Controls: all, run UC-001…UC-010, release <gate>, disable, quit.');
         }
       };
       await Promise.race([commands(), closed.promise]);

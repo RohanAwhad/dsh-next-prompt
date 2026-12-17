@@ -50,9 +50,11 @@ export async function exercise(f, rows, { signal, mark, shot, note, phase }) {
     }
   }
   const draft = text => until(async () => await inputText() === text, 'exact native draft');
-  const hidden = () => until(async () => !await ghost.count() && !await hint.count(), 'ghost and Tab hint withdrawn');
-  const show = text => until(async () => await ghost.isVisible() && await ghost.textContent() === text &&
-    await hint.isVisible() && /Tab/i.test(await hint.textContent()), 'visible exact real suggestion and native Tab hint');
+  const painted = locator => locator.evaluateAll(nodes => nodes.some(node => node.checkVisibility({ opacityProperty: true, visibilityProperty: true })));
+  const hidden = () => until(async () => !await painted(ghost) && !await painted(hint), 'ghost and Tab hint withdrawn');
+  const show = text => until(async () => await painted(ghost) && await ghost.textContent() === text, 'visible exact real suggestion');
+  const showHint = () => until(async () => await painted(hint) && await hint.locator('kbd').textContent() === 'Tab' &&
+    (await hint.textContent()).replace(/\s/g, '') === 'TabInsert', 'focused native Tab Insert hint');
   const stable = before => assert.deepEqual(counts(rows), before, 'Editing, navigation or replay caused an admission or model call');
   async function clear() {
     await editor.focus(); if (await inputText() !== '') { await page.keyboard.press('Meta+a'); await page.keyboard.press('Backspace'); }
@@ -132,7 +134,7 @@ export async function exercise(f, rows, { signal, mark, shot, note, phase }) {
   stable({ users: 0, turns: 0, ends: 0, foreground: 0, side: 0 });
   const first = await send('A1 · normal', 'I have a sunny windowsill and two small pots. Suggest two easy herbs for a first indoor garden. Answer in two short sentences.');
   const guess = await displayed(first), beforeTab = counts(rows);
-  await editor.focus(); await show(guess); mark('before-tab'); await shot('before-tab'); await delay(1300, undefined, { signal }); // visible video beat, not an assertion
+  await editor.focus(); await show(guess); await showHint(); mark('before-tab'); await shot('before-tab'); await delay(1300, undefined, { signal }); // visible video beat, not an assertion
   const tab = await key('Tab'); assert.ok(tab.editor && tab.consumed); await draft(guess); await hidden(); assert.ok(await focused()); stable(beforeTab);
   mark('after-tab'); await shot('after-tab'); await delay(900, undefined, { signal });
   // Only fixed, benign synthetic text is ever sent; an unpredictable suggestion could start with a slash command or reference.
@@ -145,7 +147,7 @@ export async function exercise(f, rows, { signal, mark, shot, note, phase }) {
   const follow = await displayed(second), beforePrefix = counts(rows), chars = [...follow];
   assert.ok(chars.length >= 2, 'This actual offer cannot exercise a strict nonempty prefix');
   const prefix = chars.slice(0, Math.min(9, Math.floor(chars.length / 2))).join('');
-  await type(prefix); await draft(prefix); await show(follow.slice(prefix.length)); stable(beforePrefix);
+  await type(prefix); await draft(prefix); await show(follow.slice(prefix.length)); await showHint(); stable(beforePrefix);
   assert.ok((await key('Tab')).consumed); await draft(follow); await page.keyboard.press('Meta+z'); await draft(prefix); await hidden(); stable(beforePrefix);
   note('Only explicit Send admitted the edit. Matching prefix accepted once; native Undo restored the prefix.');
 
@@ -160,7 +162,8 @@ export async function exercise(f, rows, { signal, mark, shot, note, phase }) {
   await search.fill('no-model-matches-this-phrase'); await until(async () => !await card.locator('[data-composer-overlay] [role=option][aria-selected=true]').count(), 'open no-highlight model popup');
   await hidden(); const popupKey = await key('Tab'); assert.equal(popupKey.editor, false); await draft('');
   if (await search.isVisible()) { await search.focus(); await key('Escape'); }
-  await editor.focus(); await show(ambiguous); await plus.focus();
+  await editor.focus(); await show(ambiguous); await showHint(); await plus.focus();
+  await show(ambiguous); await until(async () => !await painted(hint), 'hint withdrawn on blur');
   assert.equal((await key('Tab')).editor, false); await key('Shift+Tab'); await draft(''); stable(unchanged);
   await editor.focus(); await show(ambiguous); await key('Escape'); await hidden(); await draft('');
   const traversed = await key('Tab'); assert.ok(traversed.editor && !traversed.consumed && !await focused()); stable(unchanged);
@@ -231,7 +234,7 @@ export async function exercise(f, rows, { signal, mark, shot, note, phase }) {
     assert.deepEqual([attempts, failures.length, okReads() - beforeFailure], [2, 1, 1]); assert.ok(await sid() === a); stable(noCalls);
     note('Controlled client read failure; provider succeeded. One failed A5 GET, no retry or admission while editing; one normal reopen restored the identical cached offer (200), with no model call.');
   } finally { page.off('request', countRead); page.off('requestfailed', failed); await page.unroute(matchA5, abortOne); }
-  await f.disable(); await until(async () => !await page.locator('[data-next-prompt-room]').count(), 'actual client deselection');
+  await f.disable(); await until(async () => !await page.locator('[data-next-prompt-ghost], [data-next-prompt-hint]').count(), 'actual client deselection');
   assert.equal((await read(newer.key)).status, 404); await hidden(); await editor.focus();
   const noHandler = await key('Tab'); assert.ok(noHandler.editor && !noHandler.consumed && !await focused()); stable(noCalls);
   const readsAfterUnload = wire.length;

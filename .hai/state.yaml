@@ -4,7 +4,7 @@ project:
   root: /Users/rawhad/1_Projects/dsh_plugins/dsh-next-prompt
 snapshot:
   source_session: session-887a4e6b-c121-447c-98c7-994348780f98
-  captured_through: 9d731b9e-50ce-4176-b582-ad36beb121b7
+  captured_through: a4233cd0-9d77-416d-a9be-ffdb04e0b03d
   semantics: current_state_at_capture
   superseded_entries: omitted
   historical_source: git
@@ -37,6 +37,46 @@ evidence:
     type: direct_instruction
     source_ref: 9d731b9e-50ce-4176-b582-ad36beb121b7
     quote: the whole thing will be one single intent.
+  H5:
+    actor: human
+    type: direct_instruction
+    source_ref: e1ff203a-544a-4d2c-83c3-974eb5c5619a
+    quote: |-
+      like the tab to accept should look something different. also the ghost text can be as light as the "Message ... "  text and we can get rid of the "MEssage ... " text.
+
+      also there is space underneath the model selection/access seleciton/send button. I dont know why that is, so we can clean that up.
+  A2:
+    actor: agent
+    type: proposal
+    source_ref: 9cc7914b-3d08-48ff-9c94-031dd7286429
+    summary: >-
+      Put the pale suggestion in the placeholder’s position; use an outlined Tab keycap with Insert in the existing toolbar while the composer is focused, and keep the controls in a normal-height row.
+  H6:
+    actor: human
+    type: explicit_selection
+    source_ref: 172e6bd8-5855-4330-a5ba-aae2250beb45
+    proposal_ref: A2
+    quote: |-
+      lets go with the toolbar option.
+  A3:
+    actor: agent
+    type: proposal
+    source_ref: c1440645-87d1-46be-ae7b-b770d3358ce4
+    summary: >-
+      Before and after mockup: the pale suggestion replaces the placeholder; Tab Insert sits just left of the model picker; bottom clearance is removed. After Tab the same text is an editable, unsent draft, with the hint hidden.
+  H7:
+    actor: human
+    type: explicit_selection
+    source_ref: 4bbf1460-f200-4c81-80d5-f7d2f543ac87
+    proposal_ref: A3
+    quote: |-
+      looks good. lets go ahead and create an issue with this. include these as uploaded attachments in the issue body.
+  H8:
+    actor: human
+    type: direct_instruction
+    source_ref: a4233cd0-9d77-416d-a9be-ffdb04e0b03d
+    quote: |-
+      now checkpoint the whole issue as one single intent /hai-checkpoint-intent
 
 human_approved:
   intents:
@@ -66,6 +106,30 @@ human_approved:
           statement: Keep the whole feature under this single intent.
           evidence: [H4]
 
+    - id: INT-002
+      scope: project
+      lifecycle: active
+      statement: >-
+        Polish the Next Prompt composer preview to match the approved toolbar mockup in GitHub issue #3.
+      evidence: [H5, H6, H7, H8]
+      decisions:
+        - id: DEC-005
+          statement: >-
+            While an empty composer has a suggestion, show it where typing normally starts in the same light gray as the normal placeholder. Do not show the suggestion and the placeholder together.
+          evidence: [H5, H7, H8]
+        - id: DEC-006
+          statement: >-
+            When the composer is focused and a suggestion can be accepted, show a small outlined Tab keycap with Insert in the existing toolbar, just left of the model picker. Hide it when there is nothing to accept.
+          evidence: [H6, H7, H8]
+        - id: DEC-007
+          statement: >-
+            Keep the toolbar at its normal height with a small, even inset below the controls. Long suggestions wrap in the text area without a caption row or extra space below the toolbar.
+          evidence: [H5, H6, H7, H8]
+        - id: DEC-008
+          statement: >-
+            Tab changes the ghost text in place into ordinary editable text and hides the hint without sending. A suggestion alone does not enable Send.
+          evidence: [H7, H8]
+
 agent_context:
   research:
     - id: RES-001
@@ -73,13 +137,24 @@ agent_context:
       statement: The live Harness exposes conversation.input.overlay inside the composer card; this does not establish that a plugin can intercept Tab safely.
       basis: live_composer_slot_inspection
       source_ref: d5874657-4c4e-42a3-9f28-1ebc74ecd151
+    - id: RES-002
+      intent_ids: [INT-002]
+      statement: >-
+        The installed design places the ghost below the existing placeholder and reserves room for it inside the toolbar, which can leave excess space below the controls.
+      basis: screenshot_and_composer_source_inspection
+      source_ref: 9cc7914b-3d08-48ff-9c94-031dd7286429
   assumptions:
     - id: ASM-001
       intent_ids: [INT-001]
       statement: The proposed typing behavior is to preserve an existing draft, retain a matching ghost suffix, and dismiss it on Escape or a mismatch.
       status: agent_derived
       consequence: These editor details can change without changing the requirement to generate one best guess per completed reply.
-  observations: []
+  observations:
+    - id: OBS-001
+      intent_ids: [INT-002]
+      statement: >-
+        GitHub issue #3 is open at https://github.com/RohanAwhad/dsh-next-prompt/issues/3 with the current composer screenshot and approved before/after toolbar mockup uploaded and verified in the issue body. No plugin changes were made.
+      source_ref: 33c6e463-61c9-4074-9f9f-b809aee32403
   unapproved_actions: []
 open_questions:
   - Which composer hook can accept Tab only when the editor is focused without taking Tab from menus or keyboard navigation?

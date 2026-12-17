@@ -31,3 +31,8 @@
 - Documented the existing read route and kept source documentation accessible from the minimal package. Optional, content-free diagnostics are tracked separately in [issue #2](https://github.com/RohanAwhad/dsh-next-prompt/issues/2).
 - The full-suite rerun exposed a timing assumption in the recorder regression (29/30 on the first attempt). It now waits for actual recorder frames from each color instead of assuming 400 ms was enough. The decoded WebM must still contain red before blue and end on blue. Four targeted reruns and the full 30-test suite passed after the fix.
 - The [PR verification status](https://github.com/RohanAwhad/dsh-next-prompt/pull/1#issuecomment-7784785453) records the independent macOS T-04 result and the exact head tested.
+
+## 2026-12-17 — Composer polish intent checkpoint
+
+- Captured [issue #3](https://github.com/RohanAwhad/dsh-next-prompt/issues/3) as [INT-002](<.hai/state.yaml#L109-L131>): a pale inline preview, a Tab Insert keycap in the toolbar, compact spacing, and in-place draft acceptance without sending.
+- The issue contains the current screenshot and approved mockup. The checkpoint preserves verbatim approval from this session and leaves INT-001 unchanged. No plugin implementation or installation changes.

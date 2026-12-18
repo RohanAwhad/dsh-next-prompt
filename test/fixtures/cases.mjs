@@ -21,4 +21,10 @@ export const cases = {
   recover: ['Recover after the failure.', 'The foreground recovered.', 'This editable draft survives unload.'],
   unload: ['Hold a job through unload.', 'Ready to unload with a pending job.', 'This arrived after unload.'],
   disabled: ['Send after unloading.', 'The unmodified composer still works.', 'Not after unload.'],
+  'flash-offer': ['Show me a Flash fixture example.', 'The Flash fixture example is ready.', 'Could you compare two examples?'],
+  'flash-legacy': ['Fixture-only legacy control: omit side reasoning effort.', 'The legacy fixture foreground finished at Max.', ''],
+  'flash-truncated': ['Run the ordinary Flash truncation case.', 'The truncation fixture foreground finished at Max.', 'Could you compare the'],
 };
+
+export const flashRoute = { provider: 'deepseek-official', model: 'deepseek-flash' };
+export const flashCases = ['flash-offer', 'flash-legacy', 'flash-truncated'];

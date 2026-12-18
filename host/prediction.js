@@ -98,6 +98,9 @@ export async function predict(llm, { key, route, lines }, signal) {
   if (signal.aborted) return;
   const stream = llm.stream({
     provider: route.provider, model: route.model, system: SYSTEM, maxTokens: 128, signal,
+    ...(route.provider === 'deepseek-official' && route.model === 'deepseek-flash'
+      ? { reasoningEffort: /** @type {import('@deepseek-ai/dsh-llm').ReasoningEffortId} */ ('off') }
+      : {}),
     messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify(lines) }] }],
   });
   /** @type {Map<number, PartialBlock>} */

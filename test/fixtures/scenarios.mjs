@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { cases, resultPath } from './cases.mjs';
+import { cases, flashRoute, resultPath } from './cases.mjs';
 import { assertEmpty, assertPair, assertRestored, assertThemeChange, logComposer, measureComposer, narrow, themes, useTheme, wide } from './composer-polish.mjs';
 
 /** Native browser driver and observations. No Session or editor method is stubbed. */
@@ -354,6 +354,96 @@ export function scenarios(f, records, log, shot) {
     await hidden(); assertRestored(aBase, await capture('UC-010-dark-1340x880-reconnected-A'));
     assert.deepEqual(counts(), n);
     await observe('UC-010 Escape, session switch, invalidation and reconnect restored native presentation; deselection is shared with UC-006');
+  };
+  const scriptedModel = card.getByRole('button', { name: /^Select model, current Scripted fixture$/i });
+  const flashModel = card.getByRole('button', { name: /^Select model, current DeepSeek Flash\b/i });
+  const flashMenuItem = page.getByRole('menuitem', { name: /^Model.*DeepSeek Flash/i });
+  const maxMenuItem = page.getByRole('menuitem', { name: /^Effort.*Max\b/i });
+  let scriptedSession, flashSession;
+  async function assertFlashMax() {
+    assert.equal(await sid(), flashSession);
+    await flashModel.click();
+    await flashMenuItem.waitFor(); await maxMenuItem.waitFor();
+    await page.keyboard.press('Escape'); await flashMenuItem.waitFor({ state: 'hidden' });
+  }
+  const flashWireCount = lane => records.filter(r => r.flash === 'wire' && r.lane === lane).length;
+  const flashCounts = () => ({ ...counts(), scriptForeground: records.filter(r => r.adapter === 'foreground').length,
+    foreground: flashWireCount('foreground'), prediction: flashWireCount('side'), reads: readsStarted, responses: wire.length });
+  const byKey = (row, k) => row.sessionId === k.sessionId && row.turn === k.turn && row.endSeq === k.endSeq;
+  async function flashTurn(example, status) {
+    await assertFlashMax();
+    const before = flashCounts(), t = await send(example);
+    const rows = () => records.slice(t.from).filter(r => r.example === example && r.sessionId === t.id);
+    const observation = (phase, lane) => until(() => rows().find(r => r.flash === phase && r.lane === lane), `${example}: real ${lane} ${phase}`);
+    const foreground = await observation('wire', 'foreground');
+    assert.deepEqual([foreground.provider, foreground.model, foreground.thinking, foreground.outputConfig, foreground.effort],
+      [flashRoute.provider, flashRoute.model, 'enabled', true, 'max']);
+    if (example === 'flash-offer') {
+      assert.ok(!records.slice(t.from).some(r => r.sessionId === t.id && r.event === 'turn/end'));
+      assert.equal(rows().filter(r => r.flash === 'finish').length, 0);
+      assert.equal(flashWireCount('side'), before.prediction); assert.equal(side(), before.side);
+      assert.equal(readsStarted, before.reads); await hidden();
+      log('Flash foreground terminal held', { example, sessionId: t.id, turn: foreground.turn, predictions: 0 });
+      await f.release(example);
+    }
+    const k = await end(t), sideRequest = await observation('wire', 'side');
+    const foreFinish = await observation('finish', 'foreground'), sideFinish = await observation('finish', 'side');
+    const legacy = example === 'flash-legacy';
+    assert.deepEqual([sideRequest.provider, sideRequest.model, sideRequest.thinking, sideRequest.outputConfig, sideRequest.effort, sideRequest.maxTokens, sideRequest.legacy],
+      [flashRoute.provider, flashRoute.model, legacy ? 'enabled' : 'disabled', legacy, legacy ? 'high' : null, 128, legacy]);
+    assert.equal(foreground.turn, k.turn); assert.ok(byKey(sideRequest, k) && byKey(sideFinish, k));
+    assert.equal(foreFinish.request, foreground.request); assert.equal(sideFinish.request, sideRequest.request);
+    assert.deepEqual([foreFinish.wireStop, foreFinish.kind], ['end_turn', 'stop']);
+    assert.deepEqual([sideFinish.wireStop, sideFinish.kind, sideFinish.block, sideFinish.outputTokens],
+      status === 200 ? ['end_turn', 'stop', 'text', 8] : ['max_tokens', 'max-tokens', legacy ? 'reasoning' : 'text', 128]);
+    const committed = rows().find(r => r.event === 'turn/end' && r.seq === k.endSeq);
+    assert.ok(rows().some(r => r.event === 'assistant/message' && r.turn === k.turn && r.flashRoute === true), 'real assistant event committed the exact Flash route');
+    const ordering = [foreground, foreFinish, committed, sideRequest, sideFinish].map(r => records.indexOf(r));
+    assert.ok(ordering.every((index, i) => index >= 0 && (!i || index > ordering[i - 1])), 'foreground finish, real turn commit and side call must be ordered');
+    const read = await until(() => wire.slice(before.responses).find(r => byKey(r, k)), `${example}: keyed authenticated result`);
+    assert.equal(read.status, status);
+    const after = flashCounts();
+    assert.deepEqual(after, { ...before, users: before.users + 1, starts: before.starts + 1, ends: before.ends + 1,
+      foreground: before.foreground + 1, prediction: before.prediction + 1, reads: before.reads + 1, responses: before.responses + 1 });
+    log('Flash completed: one foreground, one same-route prediction, one keyed read', { example, ...k, status, foreground: 1, prediction: 1, reads: 1 });
+    return after;
+  }
+  uc['UC-011'] = async () => {
+    scriptedSession = await sid(); await scriptedModel.waitFor();
+    flashSession = await newSession(); await scriptedModel.click();
+    await page.getByRole('menuitem', { name: /^Model.*Scripted fixture/i }).click();
+    await page.getByRole('menuitemradio', { name: /^DeepSeek Flash$/i }).click();
+    await flashModel.click();
+    await page.getByRole('menuitem', { name: /^Effort/i }).click();
+    await page.getByRole('menuitemradio', { name: /^Max\b/i }).click();
+    const n = await flashTurn('flash-offer', 200), expected = cases['flash-offer'][2];
+    await draft(''); await editor.focus(); await show(expected); await showHint(); assert.ok(await sendButton.isDisabled());
+    await shot('UC-011-flash-max-before-tab');
+    const event = await press('Tab'); assert.ok(event.editor && event.consumed);
+    await draft(expected); await hidden(); assert.ok(await sendButton.isEnabled());
+    const accepted = await snapshot();
+    assert.ok(accepted.focus && accepted.collapsed); assert.equal(accepted.offset, expected.length);
+    assert.deepEqual(flashCounts(), n);
+    await shot('UC-011-flash-max-after-tab');
+    await page.keyboard.type(' In more detail, please.'); await draft(expected + ' In more detail, please.');
+    await assertFlashMax(); assert.deepEqual(flashCounts(), n);
+    log('UC-011 Flash/Max preserved; Tab inserted and edited without sending or reading', { sessionId: flashSession, caret: accepted.offset, nativeEdit: true, counts: n });
+  };
+  uc['UC-012'] = async () => {
+    for (const example of ['flash-legacy', 'flash-truncated']) {
+      const n = await flashTurn(example, 204);
+      await draft(''); await editor.focus(); await hidden(); assert.ok(await sendButton.isDisabled());
+      await shot(`UC-012-${example}-before-tab`);
+      const event = await nativeTraversal(); assert.ok(event.editor && !event.consumed);
+      assert.equal((await snapshot()).focus, false); await hidden();
+      await shot(`UC-012-${example}-after-tab`);
+      await type('Native editing still works.'); await draft('Native editing still works.');
+      await assertFlashMax(); assert.deepEqual(flashCounts(), n);
+      log('UC-012 204 left native Tab and editing; no retry, fallback or read', { example, sessionId: flashSession, nativeEdit: true, counts: n });
+    }
+    assert.deepEqual(wire.filter(r => r.sessionId === flashSession).map(r => r.status), [200, 204, 204]);
+    await selectSession(scriptedSession); await scriptedModel.waitFor();
+    log('Original Scripted session restored before unload', { sessionId: scriptedSession });
   };
   uc['UC-006'] = async () => {
     await page.setViewportSize(wide);

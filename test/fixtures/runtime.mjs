@@ -7,6 +7,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { flashCases, flashRoute } from './cases.mjs';
 import { credentialLocation, gate, livePatch, privateHomePolicy, ref, target } from './live-provider.mjs';
 
 const worktree = resolve(import.meta.dirname, '../..');
@@ -86,6 +87,19 @@ export function safeLiveRecord(row) {
         : key === 'sessionId' && /^session-[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/iu.test(value));
 }
 
+function safeFlashRecord(row) {
+  if (row.flash === 'fault') return Object.keys(row).length === 2 && typeof row.code === 'string' && /^[a-z-]{1,50}$/.test(row.code);
+  const choices = { example: flashCases, lane: ['foreground', 'side'], provider: [flashRoute.provider], model: [flashRoute.model] };
+  if (row.flash === 'wire') Object.assign(choices, { thinking: ['enabled', 'disabled'], effort: ['max', 'high', null], outputConfig: [true, false], legacy: [true, false] });
+  else if (row.flash === 'finish') Object.assign(choices, { wireStop: ['end_turn', 'max_tokens'], kind: ['stop', 'max-tokens'], block: ['text', 'reasoning'] });
+  else return false;
+  const numbers = ['turn', 'request', ...(row.lane === 'side' ? ['endSeq'] : []), row.flash === 'wire' ? 'maxTokens' : 'outputTokens'];
+  return Object.keys(row).length === Object.keys(choices).length + numbers.length + 2 &&
+    typeof row.sessionId === 'string' && /^session-[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/iu.test(row.sessionId) &&
+    Object.entries(choices).every(([key, values]) => values.includes(row[key])) &&
+    numbers.every(key => Number.isSafeInteger(row[key]) && row[key] >= 0);
+}
+
 /**
  * Start one disposable native DSH Web. Only the runner owns process signals;
  * pass its signal during boot and always await close() in its finally block.
@@ -152,6 +166,10 @@ export async function boot({ output = 'logs/native-selfcheck/runtime', smoke = f
       const record = JSON.parse(redact(line.slice(prefix.length)));
       assert.ok(record && typeof record === 'object' && !Array.isArray(record), 'Invalid fixture record');
       if (live) assert.ok(safeLiveRecord(record), 'Unsafe or unrecognized live observation (contents withheld)');
+      if (!live && Object.hasOwn(record, 'flash')) {
+        assert.ok(safeFlashRecord(record), 'Unsafe or unrecognized Flash observation (contents withheld)');
+        if (record.flash === 'fault') fail(`Flash Messages guard: ${record.code}`);
+      }
       if (record.adapter === 'ready') {
         assert.equal(record.provider, live ? target.provider : 'fixture-local');
         assert.equal(record.model, live ? target.model : 'scripted');
@@ -219,7 +237,7 @@ export async function boot({ output = 'logs/native-selfcheck/runtime', smoke = f
       policy += privateHomePolicy(personal) + (preflight ? '' : '(allow network-outbound (remote tcp "*:443"))');
       if (recordVideo) assert.ok(!lstatSync(videoPath, { throwIfNoEntry: false }), 'Use a fresh output directory for a recording');
     } else {
-      for (const file of ['adapter.mjs', 'cases.mjs', 'offline.patch.yml']) copyFileSync(join(import.meta.dirname, file), join(profile, file), constants.COPYFILE_EXCL);
+      for (const file of ['adapter.mjs', 'cases.mjs', 'flash-messages.mjs', 'offline.patch.yml']) copyFileSync(join(import.meta.dirname, file), join(profile, file), constants.COPYFILE_EXCL);
     }
     const version = execFileSync(sandbox, ['-p', noOutbound, cli, '--version'], { env, cwd: workspace, encoding: 'utf8', timeout: 10_000 }).trim();
     assert.equal(version, '0.2.1-rc.5');

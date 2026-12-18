@@ -54,19 +54,31 @@ test('actual offline package includes runtime modules, two localized description
   assert.equal(run('python3', ['-c', 'import xml.etree.ElementTree as E; r=E.parse("icon.svg").getroot(); assert r.get("viewBox") and len(r); print(r.tag)']), '{http://www.w3.org/2000/svg}svg');
 });
 
-test('standalone origin, original setup and exact current checkpoint; composer polish does not touch Host or core', () => {
+test('standalone setup, checkpoint lineage and exact Host-only Flash scope', () => {
   const setup = '811cdf19d86548f878729ec92fc68f50871a8a4d';
-  const base = 'ebeb31a02c1078c135a018e31836cfb65da7fd0c';
+  const base = '815beacee578674b0a5fb1ac73c8d8d394bec4dc';
   assert.equal(run('git', ['remote', 'get-url', 'origin']), 'https://github.com/RohanAwhad/dsh-next-prompt.git');
   for (const commit of [setup, base]) run('git', ['merge-base', '--is-ancestor', commit, 'refs/remotes/origin/main']);
+  run('git', ['merge-base', '--is-ancestor', base, 'HEAD']);
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+  const previous = execFileSync('git', ['show', `${base}:.hai/state.yaml`], { cwd: root });
+  assert.equal(hash(previous), '1b6f92fd371f41e5fca92e575dc1b4e6f6214eed315fec67abfca129fe414aca');
   const state = readFileSync(join(root, '.hai/state.yaml'));
-  assert.equal(createHash('sha256').update(state).digest('hex'), '1b6f92fd371f41e5fca92e575dc1b4e6f6214eed315fec67abfca129fe414aca');
+  assert.equal(hash(state), '075fdfa380b69e6faaaa5089a9c03f4b37cf512b132a6b5e53c52ec404fa8b5c');
   const { intents } = parse(state.toString('utf8')).human_approved;
-  assert.deepEqual(intents.map(i => i.id), ['INT-001', 'INT-002']);
-  assert.deepEqual(intents.flatMap(i => i.decisions.map(d => d.id)), ['DEC-001', 'DEC-002', 'DEC-003', 'DEC-004', 'DEC-005', 'DEC-006', 'DEC-007', 'DEC-008']);
+  assert.deepEqual(intents.map(i => i.id), ['INT-001', 'INT-002', 'INT-003']);
+  assert.deepEqual(intents.slice(0, 2), parse(previous.toString('utf8')).human_approved.intents);
+  assert.deepEqual(intents.flatMap(i => (i.decisions ?? []).map(d => d.id)), ['DEC-001', 'DEC-002', 'DEC-003', 'DEC-004', 'DEC-005', 'DEC-006', 'DEC-007', 'DEC-008']);
   assert.deepEqual(intents.flatMap(i => (i.instructions ?? []).map(ins => ins.id)), ['INS-001', 'INS-002']);
   assert.equal(run('git', ['diff', '--name-only', setup, '--', 'apps', 'packages']), '');
-  const protectedPaths = ['.hai', 'apps', 'packages', 'index.js', 'host', 'package.json', 'cordis.patch.yml'];
-  assert.equal(run('git', ['diff', '--name-only', base, '--', ...protectedPaths]), '');
-  assert.equal(run('git', ['ls-files', '--others', '--exclude-standard', '--', ...protectedPaths]), '');
+  const allowed = new Set(['.hai/state.yaml', 'spec.md', 'devlogs.md', 'host/prediction.js',
+    'test/host.test.mjs', 'test/bundle.test.mjs', 'test/native.mjs',
+    ...['adapter', 'cases', 'runtime', 'scenarios', 'flash-messages'].map(name => `test/fixtures/${name}.mjs`)]);
+  const changed = new Set([
+    run('git', ['diff', '--no-renames', '--name-only', base]),
+    run('git', ['diff', '--no-renames', '--name-only', '--cached']),
+    run('git', ['diff', '--no-renames', '--name-only']),
+    run('git', ['ls-files', '--others', '--exclude-standard']),
+  ].flatMap(list => list.split('\n')).filter(Boolean));
+  assert.deepEqual([...changed].filter(path => !allowed.has(path)), [], 'Unapproved candidate paths');
 });

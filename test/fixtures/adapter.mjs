@@ -3,12 +3,13 @@ import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { LlmAdapter } from '@deepseek-ai/dsh-llm';
-import { cases, route } from './cases.mjs';
+import { cases, flashCases, flashRoute, route } from './cases.mjs';
+import { installFlash } from './flash-messages.mjs';
 
 const record = row => process.stdout.write('NP_FIXTURE ' + JSON.stringify(row) + '\n');
 const text = m => m?.content?.filter(b => b.type === 'text').map(b => b.text).join('\n') ?? '';
 const lookup = s => Object.keys(cases).find(k => cases[k][0] === s);
-const samples = new Set(Object.values(cases).flat().filter(Boolean));
+const samples = new Set(Object.entries(cases).filter(([key]) => !flashCases.includes(key)).flatMap(([, sample]) => sample).filter(Boolean));
 const relevant = new Set(['turn/start', 'step/start', 'user/message', 'assistant/message', 'tool/result', 'step/end', 'turn/end']);
 export const inject = ['llm', 'workspaceRegistry'];
 
@@ -17,10 +18,15 @@ export async function apply(ctx) {
   assert.equal(process.cwd(), join(root, 'workspace'));
   assert.equal(process.env.HOME, join(root, 'home'));
   assert.equal(process.env.DSH_HOME, join(root, 'home/.dsh'));
-  const turns = new Map(), active = new Map();
+  const turns = new Map(), active = new Map(), flashTurns = new Map();
+  const routes = () => assert.deepEqual(ctx.llm.listProviders().map(p => p.id).sort(), [flashRoute.provider, route.provider], 'only the two local fixture routes may be active');
+  const flash = installFlash({ root, turns: flashTurns, record, routes });
   let live = true, next = 0;
-  ctx.effect(() => () => { live = false; turns.clear(); active.clear(); });
-  ctx.on('session/disposed', s => { turns.delete(s.id); active.delete(s.id); });
+  ctx.effect(() => () => { flash.restore(); live = false; turns.clear(); active.clear(); flashTurns.clear(); });
+  ctx.on('session/disposed', s => {
+    turns.delete(s.id); active.delete(s.id);
+    for (const [example, t] of flashTurns) if (t.sessionId === s.id) flashTurns.delete(example);
+  });
   ctx.on('session/event', (session, e) => {
     if (!relevant.has(e.type)) return;
     const d = e.data, id = session.id;
@@ -35,9 +41,19 @@ export async function apply(ctx) {
     if (e.type === 'assistant/message' && samples.has(text(d.message))) r.text = text(d.message);
     if (e.type === 'turn/end') r.kind = d.reason.kind;
     r.example = active.get(id);
+    if (flashCases.includes(r.example)) {
+      if (e.type === 'user/message' && r.kind === 'user') flashTurns.set(r.example, { sessionId: id, turn: r.turn });
+      if (e.type === 'assistant/message') {
+        const source = d.message?.source;
+        r.flashRoute = source?.provider === flashRoute.provider && source?.model === flashRoute.model;
+      }
+      if (e.type === 'turn/end' && r.kind === 'completed') {
+        const t = flashTurns.get(r.example);
+        if (t?.sessionId === id && t.turn === r.turn) t.endSeq = e.seq;
+      }
+    }
     record(r);
   });
-  const routes = () => assert.deepEqual(ctx.llm.listProviders().map(p => p.id), [route.provider], 'only the local fixture route may be active');
 
   class Scripted extends LlmAdapter {
     providerInfo() { return { id: route.provider, name: 'Offline fixture' }; }
@@ -112,6 +128,7 @@ export async function apply(ctx) {
     }
   }
   ctx.llm.registerAdapter([route.provider], new Scripted());
+  ctx.llm.registerAdapter([flashRoute.provider], flash.adapter);
   await ctx.workspaceRegistry.create(process.cwd(), 'Native Fixture');
   routes(); record({ adapter: 'ready', ...route });
 }

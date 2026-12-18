@@ -53,3 +53,9 @@
 ### Next DSH compatibility bump
 
 - [PR #4 review item 2](https://github.com/RohanAwhad/dsh-next-prompt/pull/4#issuecomment-7807020945): recheck the [Client’s scoped composer selectors](<client.js#L183-L188>) and [pre-model seat lookup](<client.js#L320-L345>) before changing the DSH version pin. Confirm placeholder and scrollport markers, toolbar adjacency, and the model menu trigger still match. Rerun [native T-04/T-05](<spec.md#L138-L169>) including narrow toolbar and actual unload checks.
+
+## 2026-12-18 — M-003: Official DeepSeek Flash suggestions
+
+- [Issue #6](https://github.com/RohanAwhad/dsh-next-prompt/issues/6), [INT-003](<.hai/state.yaml#L138-L143>), and [spec v0.3.0](<spec.md#L1-L11>): only the detached `deepseek-official/deepseek-flash` prediction requests thinking off. The chat model, foreground reasoning, other routes, request bounds, and Tab acceptance are unchanged.
+- Independent M-003 PASS: 34/34 component tests, zero skips, and 12/12 native scenarios in each fresh headless and headed run on DSH `0.2.1-rc.5`. The real Messages adapter sent Max for each foreground reply, while the successful side request used thinking off and the existing 128-token cap. Tab and editing started no send, read, or inference.
+- The fixture-only legacy control and a capped response with partial text both returned no offer. A fixture startup failure was traced to a missing empty request-extension callback; the raw failure and fresh passes remain in local logs. No live Flash call or Desktop update; the original failure reason is still unconfirmed.

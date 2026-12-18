@@ -139,6 +139,35 @@ test('one reserved prediction from the final route and current text surface, nev
   assert.doesNotMatch(JSON.stringify(request), /SECRET/u);
 });
 
+test('only the exact official Flash pair opts the detached prediction out of thinking', async t => {
+  const h = harness(t);
+  for (const [provider, model, flash] of [
+    ['deepseek-official', 'deepseek-flash', true],
+    ['deepseek-official', 'deepseek-v4-pro', false],
+    ['deepseek-account', 'deepseek-flash', false],
+    [route.provider, route.model, false],
+  ]) {
+    const s = h.session(`${provider}/${model}`);
+    const foreground = Object.freeze({ provider, model, reasoningEffort: 'max' });
+    const before = h.calls.length;
+    h.start(s); h.admit(s); h.append(s, 'request/context', foreground);
+    h.answer(s, 1, assistant("You're welcome.", { kind: 'model', provider, model }));
+    assert.equal(h.calls.length, before);
+    await offer(h, h.end(s), 'What next?');
+    assert.equal(h.calls.length, before + 1);
+    const { system, signal, ...request } = h.calls[before];
+    assert.match(system, /Predict one concise message/u);
+    assert.ok(signal instanceof AbortSignal);
+    assert.deepEqual(request, { provider, model, maxTokens: 128, ...(flash ? { reasoningEffort: 'off' } : {}),
+      messages: [{ role: 'user', content: [text(JSON.stringify([
+        { role: 'user', text: 'Thanks.' }, { role: 'assistant', text: "You're welcome." },
+      ]))] }],
+    });
+    assert.equal(s.requestContext(), foreground);
+    assert.equal(foreground.reasoningEffort, 'max');
+  }
+});
+
 test('16 KiB is the exact escaped JSON budget; the newest human and answer survive, followed by recent history', () => {
   const bytes = lines => Buffer.byteLength(JSON.stringify(lines));
   const history = [human('old:\n"\\\u0000🪴'), assistant('middle'), human('last'), assistant('answer')];

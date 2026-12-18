@@ -4,7 +4,7 @@ project:
   root: /Users/rawhad/1_Projects/dsh_plugins/dsh-next-prompt
 snapshot:
   source_session: session-887a4e6b-c121-447c-98c7-994348780f98
-  captured_through: a4233cd0-9d77-416d-a9be-ffdb04e0b03d
+  captured_through: 2bf83ce6-4171-41f8-b633-d201532f22ee
   semantics: current_state_at_capture
   superseded_entries: omitted
   historical_source: git
@@ -77,6 +77,12 @@ evidence:
     source_ref: a4233cd0-9d77-416d-a9be-ffdb04e0b03d
     quote: |-
       now checkpoint the whole issue as one single intent /hai-checkpoint-intent
+  H9:
+    actor: human
+    type: direct_instruction
+    source_ref: 2bf83ce6-4171-41f8-b633-d201532f22ee
+    quote: |-
+      cool ... lets checkpoint an intent for this issue #6 /hai-checkpoint-intent
 
 human_approved:
   intents:
@@ -129,6 +135,12 @@ human_approved:
           statement: >-
             Tab changes the ghost text in place into ordinary editable text and hides the hint without sending. A suggestion alone does not enable Send.
           evidence: [H7, H8]
+    - id: INT-003
+      scope: project
+      lifecycle: active
+      statement: >-
+        Show a Next Prompt suggestion after an eligible reply on the official DeepSeek Flash route, without requiring a different chat model or a lower chat reasoning setting. Tab should still accept an editable draft without sending. Tracked in https://github.com/RohanAwhad/dsh-next-prompt/issues/6.
+      evidence: [H9]
 
 agent_context:
   research:
@@ -143,18 +155,35 @@ agent_context:
         The installed design places the ghost below the existing placeholder and reserves room for it inside the toolbar, which can leave excess space below the controls.
       basis: screenshot_and_composer_source_inspection
       source_ref: 9cc7914b-3d08-48ff-9c94-031dd7286429
+    - id: RES-003
+      intent_ids: [INT-003]
+      statement: >-
+        The reported foreground reply completed on deepseek-official/deepseek-flash. Next Prompt reuses that route for its separate prediction with a 128-output-token cap and no explicit reasoning effort. The DeepSeek adapter defaults to thinking on unless overridden.
+      basis: recorded_turn_and_adapter_source_inspection
+      source_ref: 15bc9f11-006f-48ac-bb8c-779c31bee983
   assumptions:
     - id: ASM-001
       intent_ids: [INT-001]
       statement: The proposed typing behavior is to preserve an existing draft, retain a matching ghost suffix, and dismiss it on Escape or a mismatch.
       status: agent_derived
       consequence: These editor details can change without changing the requirement to generate one best guess per completed reply.
+    - id: ASM-002
+      intent_ids: [INT-003]
+      statement: Flash may use up the prediction's output budget on thinking before it can finish a suggestion. This is not confirmed for the reported turn.
+      status: unverified
+      consequence: The Flash session’s failure reason must be established before choosing a fix; changing suggestion reasoning has not been approved.
   observations:
     - id: OBS-001
       intent_ids: [INT-002]
       statement: >-
         GitHub issue #3 is open at https://github.com/RohanAwhad/dsh-next-prompt/issues/3 with the current composer screenshot and approved before/after toolbar mockup uploaded and verified in the issue body. No plugin changes were made.
       source_ref: 33c6e463-61c9-4074-9f9f-b809aee32403
+    - id: OBS-002
+      intent_ids: [INT-003]
+      statement: >-
+        Issue #6 was filed after recon. An offline stream check confirmed that Next Prompt discards token-limited predictions, but no live Flash prediction was run. The reason for the missing suggestion is not recorded; issue #2 tracks that diagnostic gap separately. No plugin code or settings were changed.
+      source_ref: 9688b322-b3f8-49aa-9a35-dfe071e6b339
   unapproved_actions: []
 open_questions:
   - Which composer hook can accept Tab only when the editor is focused without taking Tab from menus or keyboard navigation?
+  - Did the reported Flash prediction hit the token cap, or was the suggestion missing for another reason?

@@ -53,3 +53,10 @@
 ### Next DSH compatibility bump
 
 - [PR #4 review item 2](https://github.com/RohanAwhad/dsh-next-prompt/pull/4#issuecomment-7807020945): recheck the [Client’s scoped composer selectors](<client.js#L183-L188>) and [pre-model seat lookup](<client.js#L320-L345>) before changing the DSH version pin. Confirm placeholder and scrollport markers, toolbar adjacency, and the model menu trigger still match. Rerun [native T-04/T-05](<spec.md#L138-L169>) including narrow toolbar and actual unload checks.
+
+## 2026-12-26 — DSH 0.3.0-rc.5 compatibility
+
+- Enabled on the running Web profile (DSH `0.3.0-rc.5`): widened `engines.dsh` to `^0.3.0-rc.5`.
+- Client: added `uiSession.sessionStatus` to the Cordis inject list; it became a separate service in DSH `0.2.2-rc.2`.
+- Host: replaced the removed `ctx.agents.roots()` tree query with `ctx.agents.list()`.
+- Public package prep: renamed to `@rohanawhad/dsh-next-prompt`, added the MIT license and package repository metadata, and added a runnable `npm test` setup.

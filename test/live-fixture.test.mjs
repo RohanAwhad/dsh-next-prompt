@@ -19,7 +19,7 @@ test('offline entry points never authorize a live run; preflight cannot reserve 
 
 test('only the isolated native provider owns the reference; no other route, login flow, retry, or model controls are substituted', () => {
   const input = readFileSync(new URL('./fixtures/offline.patch.yml', import.meta.url), 'utf8');
-  const template = createRequire(new URL('../.hai/package.json', import.meta.url))('yaml').parse(input);
+  const template = createRequire(new URL('../package.json', import.meta.url))('yaml').parse(input);
   const rows = livePatch(template, '/synthetic/.credentials.yaml');
   const inserted = rows.flatMap(r => r.insert ?? []);
   const group = inserted.find(r => r.group);

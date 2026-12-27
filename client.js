@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-next-prompt',
+  id: '@rohanawhad/dsh-next-prompt',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -381,7 +381,7 @@ window.__ModuleLoader__.load({
       }));
     }
 
-    return { inject: ['slots', 'sessions', 'uiSession', 'conversation', 'connection', 'shortcuts', 'locale'], apply,
+    return { inject: ['slots', 'sessions', 'uiSession', 'uiSession.sessionStatus', 'conversation', 'connection', 'shortcuts', 'locale'], apply,
       testing: { validOffer, readExisting, offerFeed, endSelection, preview, handleKey, textLayout, presentationCSS, hintsByCard, hintPosition, observeComposer } };
   },
 });

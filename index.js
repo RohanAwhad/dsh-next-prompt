@@ -126,8 +126,8 @@ export function apply(ctx) {
         row.turn = turn;
         row.open = undefined;
         retire(row);
-        // A user fork is a runtime root; an unmarked runtime child is not a human chat.
-        if (reason?.kind === 'completed' && route && ctx.agents.roots().some(agent => agent.session === session)) {
+        // A user fork is an independent live Agent; subagents were filtered at admission.
+        if (reason?.kind === 'completed' && route && ctx.agents.list().some(agent => agent.session === session)) {
           start(ctx, row, { sessionId: session.id, turn, endSeq: event.seq }, route);
         }
       }

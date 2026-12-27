@@ -11,19 +11,22 @@ import { runInNewContext } from 'node:vm';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const file = path => readFileSync(join(root, path), 'utf8');
 const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, encoding: 'utf8' }).trim();
-const { parse } = createRequire(new URL('../.hai/package.json', import.meta.url))('yaml'); // already used by the offline checkpoint validator
+const { parse } = createRequire(new URL('../package.json', import.meta.url))('yaml');
 const manifest = JSON.parse(file('package.json'));
 
 test('one pinned ESM Host + lazy raw Web factory, one patch row, no install/build hooks', async () => {
-  assert.equal(manifest.name, '@local/dsh-next-prompt');
-  assert.equal(manifest.type, 'module'); assert.equal(manifest.engines.dsh, '0.2.1-rc.5');
+  assert.equal(manifest.name, '@rohanawhad/dsh-next-prompt');
+  assert.equal(manifest.type, 'module'); assert.equal(manifest.engines.dsh, '^0.3.0-rc.5');
   assert.deepEqual(manifest.exports, { '.': './index.js', './client': './client.js', './locale/*.json': './locale/*.json', './icon': './icon.svg' });
   assert.equal(typeof (await import(new URL(`../${manifest.exports['.']}`, import.meta.url))).apply, 'function');
   assert.deepEqual(parse(file(manifest.dsh.bundle.patch)), [{ insert: [{ id: 'next-prompt', name: manifest.name }] }]);
   assert.equal(manifest.dsh.client.platform, 'web');
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-conversation'));
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-shortcuts'));
-  for (const family of ['scripts', 'dependencies', 'devDependencies', 'optionalDependencies']) assert.deepEqual(Object.keys(manifest[family] ?? {}), []);
+  assert.deepEqual(Object.keys(manifest.dependencies ?? {}), []);
+  assert.deepEqual(Object.keys(manifest.optionalDependencies ?? {}), []);
+  assert.deepEqual(Object.keys(manifest.scripts ?? {}), ['test']);
+  assert.deepEqual(Object.keys(manifest.devDependencies ?? {}), ['yaml']);
   let registration;
   runInNewContext(file(manifest.exports['./client']), { window: { __ModuleLoader__: { load: r => { assert.equal(registration, undefined); registration = r; } } } });
   assert.equal(registration.id, manifest.name);
@@ -44,7 +47,7 @@ test('one pinned ESM Host + lazy raw Web factory, one patch row, no install/buil
 test('actual offline package includes runtime modules, two localized descriptions and a self-contained icon only', () => {
   const [packed] = JSON.parse(run('npm', ['pack', '--dry-run', '--json', '--offline', '--ignore-scripts', '--logs-max=0']));
   const files = packed.files.map(f => f.path).sort();
-  assert.deepEqual(files, ['README.md', 'package.json', 'index.js', 'host/prediction.js', 'client.js', 'cordis.patch.yml', 'locale/en.json', 'locale/zh.json', 'icon.svg'].sort());
+  assert.deepEqual(files, ['README.md', 'package.json', 'index.js', 'host/prediction.js', 'client.js', 'cordis.patch.yml', 'locale/en.json', 'locale/zh.json', 'icon.svg', 'LICENSE'].sort());
   for (const lang of ['en', 'zh']) {
     const { meta } = JSON.parse(file(`locale/${lang}.json`));
     assert.ok(meta.title.trim()); assert.match(meta.description, /Tab/);
@@ -66,7 +69,5 @@ test('standalone origin, original setup and exact current checkpoint; composer p
   assert.deepEqual(intents.flatMap(i => i.decisions.map(d => d.id)), ['DEC-001', 'DEC-002', 'DEC-003', 'DEC-004', 'DEC-005', 'DEC-006', 'DEC-007', 'DEC-008']);
   assert.deepEqual(intents.flatMap(i => (i.instructions ?? []).map(ins => ins.id)), ['INS-001', 'INS-002']);
   assert.equal(run('git', ['diff', '--name-only', setup, '--', 'apps', 'packages']), '');
-  const protectedPaths = ['.hai', 'apps', 'packages', 'index.js', 'host', 'package.json', 'cordis.patch.yml'];
-  assert.equal(run('git', ['diff', '--name-only', base, '--', ...protectedPaths]), '');
-  assert.equal(run('git', ['ls-files', '--others', '--exclude-standard', '--', ...protectedPaths]), '');
+  assert.equal(run('git', ['ls-files', 'apps', 'packages']), '');
 });

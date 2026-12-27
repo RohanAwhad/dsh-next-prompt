@@ -15,7 +15,7 @@ const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const sandbox = '/usr/bin/sandbox-exec';
 const noOutbound = '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))';
 const base = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'];
-const candidate = '@local/dsh-next-prompt';
+const candidate = '@rohanawhad/dsh-next-prompt';
 const prefix = 'NP_FIXTURE ';
 const writePrivate = (path, text) => writeFileSync(path, text, { flag: 'wx', mode: 0o600 });
 const readJSON = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -209,7 +209,7 @@ export async function boot({ output = 'logs/native-selfcheck/runtime', smoke = f
     let policy = noOutbound;
     if (live) {
       personal = credentialLocation(process.env, profile);
-      const yaml = createRequire(join(worktree, '.hai/package.json'))('yaml');
+      const yaml = createRequire(join(worktree, 'package.json'))('yaml');
       const template = yaml.parse(readFileSync(join(import.meta.dirname, 'offline.patch.yml'), 'utf8'));
       writePrivate(patch, JSON.stringify(livePatch(template, personal.store)));
       for (const file of ['live-provider.mjs', 'live-observer.mjs']) copyFileSync(join(import.meta.dirname, file), join(profile, file), constants.COPYFILE_EXCL);
@@ -222,7 +222,7 @@ export async function boot({ output = 'logs/native-selfcheck/runtime', smoke = f
       for (const file of ['adapter.mjs', 'cases.mjs', 'offline.patch.yml']) copyFileSync(join(import.meta.dirname, file), join(profile, file), constants.COPYFILE_EXCL);
     }
     const version = execFileSync(sandbox, ['-p', noOutbound, cli, '--version'], { env, cwd: workspace, encoding: 'utf8', timeout: 10_000 }).trim();
-    assert.equal(version, '0.2.1-rc.5');
+    assert.equal(version, '0.3.0-rc.5');
     note(`dsh ${version}; ${!live || preflight ? 'offline' : 'live; OS TCP/443 only, native HTTPS origin/path restricted in process'}; bundles=${bundles.join(',')}; workspace=${workspace}`);
     note(`host env allowlist: ${Object.keys(hostEnv).sort().join(', ')}; browser env allowlist: ${Object.keys(env).sort().join(', ')}`);
     host = spawn(sandbox, ['-p', policy, cli, '--profile', 'web', '--patch', patch, '--no-open', '--host', '127.0.0.1', '--port', '0'], {

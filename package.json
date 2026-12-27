@@ -1,10 +1,19 @@
 {
-  "name": "@local/dsh-next-prompt",
+  "name": "@rohanawhad/dsh-next-prompt",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
+  "license": "MIT",
   "description": "Preview one suggested follow-up after a reply; Tab adds it to your editable draft.",
-  "engines": { "dsh": "0.2.1-rc.5" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RohanAwhad/dsh-next-prompt.git"
+  },
+  "homepage": "https://github.com/RohanAwhad/dsh-next-prompt#readme",
+  "bugs": {
+    "url": "https://github.com/RohanAwhad/dsh-next-prompt/issues"
+  },
+  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "composer", "next-prompt", "autocomplete"],
+  "engines": { "dsh": "^0.3.0-rc.5" },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -12,6 +21,12 @@
     "./icon": "./icon.svg"
   },
   "files": ["index.js", "host/*.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg"],
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.mjs"
+  },
+  "devDependencies": {
+    "yaml": "2.9.0"
+  },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {

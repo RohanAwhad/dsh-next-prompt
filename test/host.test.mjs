@@ -25,7 +25,7 @@ function harness(t, adapter = () => guess('What next?')) {
     on: (name, listen) => listeners.set(name, listen),
     effect: setup => effects.push(setup()),
     sessions: { get: id => sessions.get(id) },
-    agents: { roots: () => [...sessions.values()].filter(s => s.root).map(session => ({ session })), withoutInitiator: run => run() },
+    agents: { list: () => [...sessions.values()].filter(s => s.root).map(session => ({ session })), withoutInitiator: run => run() },
     llm: { stream: options => { calls.push(options); return adapter(options, calls.length); } },
     connection: { fetch: { register: entry => registrations.push(entry) } },
   };

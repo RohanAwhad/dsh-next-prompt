@@ -6,7 +6,13 @@ A DeepSeek Harness plugin that offers a draft of **your next message** after the
 
 ## Enable it intentionally
 
-The bundle targets DSH `0.2.1-rc.5`. Checking out this branch does not install anything. To enable it in a profile, ask Harness to install this checkout's absolute directory as a local bundle using Plugin Manager. Keep the directory in place while linked. Disable the bundle in Plugin Manager to stop new predictions.
+The bundle targets DSH `^0.3.0-rc.5`. Install it into a profile with:
+
+```sh
+dsh plugin --profile <profile> add @rohanawhad/dsh-next-prompt
+```
+
+You can also install it from the **Plugins** page or a plugin market index. Disable the bundle in Plugin Manager to stop new predictions.
 
 **Model usage:** enabling the plugin adds one model call per eligible completed reply, even if you ignore the offer. It uses the provider and model that answered that reply; normal usage charges may apply. The request includes recent human/assistant text from the conversation (up to 16 KiB serialized), not unsent drafts, hidden reasoning, tool results, or attachment contents. Suggestions are transient. If prediction fails, the composer keeps working without a suggestion.
 
@@ -16,7 +22,7 @@ The bundle targets DSH `0.2.1-rc.5`. Checking out this branch does not install a
 
 ## Test with or without a live model
 
-Run `node --test --test-concurrency=1 test/*.test.mjs` for the component suite, and `node test/native.mjs --verify` for the native composer with a scripted model. Neither spends model credits. Run these commands from a source checkout; the runtime package does not ship tests or the checkpoint viewer. The macOS recorder regression launches local Chrome and requires `ffmpeg` and `ffprobe` on `PATH`.
+Run `npm install` once, then `npm test` (or `node --test --test-concurrency=1 test/*.test.mjs`) for the component suite, and `node test/native.mjs --verify` for the native composer with a scripted model. Neither spends model credits. Run these commands from a source checkout; the runtime package does not ship tests or the checkpoint viewer. The native fixture requires the macOS Harness and local Playwright dependencies. The macOS recorder regression launches local Chrome and requires `ffmpeg` and `ffprobe` on `PATH`.
 
 The separate live check uses a temporary Harness Web profile and real EnMaaS `gpt-6.2-astra` responses to fictional gardening prompts. It requires the pinned macOS Harness, Chrome, local Playwright dependencies, and a configured `ENMAAS_API_KEY` reference. **Only run it when real model usage is authorized:**
 
@@ -38,3 +44,7 @@ npm run dev
 ```
 
 On a fresh checkout, use `/hai-checkpoint-intent` to materialize the viewer from the installed skill. The project state is versioned; the stock viewer, its dependencies, and raw session transcripts stay local.
+
+## License
+
+MIT © Rohan Awhad

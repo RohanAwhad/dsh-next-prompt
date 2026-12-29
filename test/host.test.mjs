@@ -139,6 +139,27 @@ test('one reserved prediction from the final route and current text surface, nev
   assert.doesNotMatch(JSON.stringify(request), /SECRET/u);
 });
 
+test('only official DeepSeek Flash predictions turn off reasoning within the 128-token budget', async t => {
+  for (const [provider, model, off] of [
+    ['deepseek-official', 'deepseek-flash', true],
+    ['deepseek-official', 'deepseek-flash-preview', false],
+    ['deepseek-official-proxy', 'deepseek-flash', false],
+    ['fixture-local', 'deepseek-flash', false],
+  ]) {
+    const h = harness(t), s = h.session();
+    const context = Object.freeze({ provider, model, reasoningEffort: 'high' });
+    h.start(s); h.admit(s); h.append(s, 'request/context', context);
+    h.answer(s, 1, assistant('Done.', { kind: 'model', provider, model }));
+    await offer(h, h.end(s), 'What next?');
+    assert.equal(h.calls.length, 1);
+    const [request] = h.calls;
+    assert.equal(request.provider, provider); assert.equal(request.model, model);
+    assert.equal(request.maxTokens, 128);
+    if (off) assert.equal(request.reasoningEffort, 'off');
+    else assert.equal(Object.hasOwn(request, 'reasoningEffort'), false);
+  }
+});
+
 test('16 KiB is the exact escaped JSON budget; the newest human and answer survive, followed by recent history', () => {
   const bytes = lines => Buffer.byteLength(JSON.stringify(lines));
   const history = [human('old:\n"\\\u0000🪴'), assistant('middle'), human('last'), assistant('answer')];

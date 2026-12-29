@@ -96,8 +96,11 @@ function firstLine(blocks) {
  * @param {{key: ReplyKey, route: Route, lines: Line[]}} input @param {AbortSignal} signal @returns {Promise<Offer | undefined>} */
 export async function predict(llm, { key, route, lines }, signal) {
   if (signal.aborted) return;
+  const officialFlash = route.provider === 'deepseek-official' && route.model === 'deepseek-flash';
   const stream = llm.stream({
     provider: route.provider, model: route.model, system: SYSTEM, maxTokens: 128, signal,
+    // Reserve the short prediction budget for visible text without changing chat settings.
+    ...(officialFlash ? { reasoningEffort: 'off' } : {}),
     messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify(lines) }] }],
   });
   /** @type {Map<number, PartialBlock>} */
